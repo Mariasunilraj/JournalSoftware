@@ -88,7 +88,6 @@ export async function pushDataToSyncServer(userId, data) {
 
     if (res.ok) {
       setLastSynced(session.id, now);
-      markLocalModified(session.id);
       return true;
     }
   } catch (err) {

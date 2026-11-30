@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Topbar from './components/Topbar';
@@ -110,6 +110,7 @@ export default function App() {
 
   const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'offline'
   const [lastSyncTime, setLastSyncTime] = useState(null);
+  const isSyncingRef = useRef(false);
 
   const showToast = useCallback((msg) => {
     setToastMessage(msg);
@@ -118,7 +119,8 @@ export default function App() {
 
   // Cross-Device Sync Engine (Phone <-> Laptop Master Sync)
   const triggerSync = useCallback(async () => {
-    if (!currentUser) return;
+    if (!currentUser || isSyncingRef.current) return;
+    isSyncingRef.current = true;
     setSyncStatus('syncing');
     try {
       const serverData = await pullDataFromSyncServer(currentUser.id);
@@ -142,8 +144,9 @@ export default function App() {
       }
 
       if (serverData && (serverData.trades || serverData.diary || serverData.capitalLogs || serverData.settings)) {
+        const serverUpdated = serverData.updatedAt || 0;
         // Prevent redundant state re-renders if neither client nor server changed
-        if (serverData.updatedAt && serverData.updatedAt === lastSyncTimeVal && lastModifiedVal <= lastSyncTimeVal) {
+        if (serverUpdated <= lastSyncTimeVal && lastModifiedVal <= lastSyncTimeVal) {
           setSyncStatus('synced');
           return;
         }
@@ -162,13 +165,13 @@ export default function App() {
         if (merged.settings) saveUserSettings(currentUser.id, merged.settings);
 
         // Update server if local had newer offline modifications merged in
-        if (lastModifiedVal > (serverData.updatedAt || 0)) {
+        if (lastModifiedVal > serverUpdated) {
           await pushDataToSyncServer(currentUser.id, {
             ...merged,
             deletedTradeIds: deletedIds,
           });
         } else {
-          setLastSynced(currentUser.id, serverData.updatedAt || Date.now());
+          setLastSynced(currentUser.id, Math.max(serverUpdated, Date.now()));
         }
 
         setSyncStatus('synced');
@@ -178,14 +181,16 @@ export default function App() {
       }
     } catch (err) {
       setSyncStatus('offline');
+    } finally {
+      isSyncingRef.current = false;
     }
   }, [currentUser]);
 
-  // Periodic Auto-Sync, Tab Focus & Mobile Wakeup (every 6s)
+  // Periodic Auto-Sync, Tab Focus & Mobile Wakeup (cadence: 45s)
   useEffect(() => {
     if (!currentUser) return;
     triggerSync();
-    const interval = setInterval(triggerSync, 6000);
+    const interval = setInterval(triggerSync, 45000);
     const onWake = () => {
       if (document.visibilityState === 'visible' || !document.hidden) {
         triggerSync();

@@ -126,21 +126,6 @@ export default function CalendarView({ trades = [], onViewTrade, onOpenTradeModa
 
   // Current Month Summary Stats (Profit, Loss, Net)
   const monthStats = useMemo(() => {
-    if (!hasTrades) {
-      return {
-        profit: DEMO_MONTH_DATA.profit,
-        loss: DEMO_MONTH_DATA.loss,
-        netProfit: DEMO_MONTH_DATA.netProfit,
-        profitPercent: DEMO_MONTH_DATA.profitPercent,
-        lossPercent: DEMO_MONTH_DATA.lossPercent,
-        netPercent: DEMO_MONTH_DATA.netPercent,
-        totalTrades: DEMO_MONTH_DATA.totalTrades,
-        winRate: DEMO_MONTH_DATA.winRate,
-        avgProfit: DEMO_MONTH_DATA.avgProfit,
-        avgLoss: DEMO_MONTH_DATA.avgLoss,
-      };
-    }
-
     const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
     let profit = 0;
     let loss = 0;
@@ -166,6 +151,10 @@ export default function CalendarView({ trades = [], onViewTrade, onOpenTradeModa
     });
 
     const netProfit = profit + loss;
+    const initialCap = Number(settings?.initialCapital) || 0;
+    const profitPercent = initialCap > 0 ? Number(((profit / initialCap) * 100).toFixed(1)) : 0;
+    const lossPercent = initialCap > 0 ? Number(((Math.abs(loss) / initialCap) * 100).toFixed(1)) : 0;
+    const netPercent = initialCap > 0 ? Number(((netProfit / initialCap) * 100).toFixed(1)) : 0;
     const winRate = totalTradesCount > 0 ? ((winningTradesCount / totalTradesCount) * 100).toFixed(1) : 0;
     const avgProfit = winningTradesCount > 0 ? (profit / winningTradesCount).toFixed(2) : 0;
     const avgLoss = losingTradesCount > 0 ? (Math.abs(loss) / losingTradesCount).toFixed(2) : 0;
@@ -174,15 +163,15 @@ export default function CalendarView({ trades = [], onViewTrade, onOpenTradeModa
       profit,
       loss,
       netProfit,
-      profitPercent: 12.4,
-      lossPercent: -4.8,
-      netPercent: netProfit >= 0 ? 8.2 : -8.2,
+      profitPercent,
+      lossPercent,
+      netPercent,
       totalTrades: totalTradesCount,
       winRate: Number(winRate),
       avgProfit: Number(avgProfit),
       avgLoss: Number(avgLoss),
     };
-  }, [hasTrades, year, month, dailyData]);
+  }, [year, month, dailyData, settings?.initialCapital]);
 
   // Calendar cells generation for current month
   const calendarCells = useMemo(() => {
@@ -199,16 +188,8 @@ export default function CalendarView({ trades = [], onViewTrade, onOpenTradeModa
 
     for (let day = 1; day <= totalDaysInMonth; day++) {
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const isToday = dateStr === todayStr || (!hasTrades && day === 28);
-
-      let stats = dailyData[dateStr] || null;
-      if (!hasTrades && DEMO_MONTH_DATA.days[day]) {
-        stats = {
-          netPnL: DEMO_MONTH_DATA.days[day].pnl,
-          trades: new Array(DEMO_MONTH_DATA.days[day].trades).fill({}),
-          isDemo: true,
-        };
-      }
+      const isToday = dateStr === todayStr;
+      const stats = dailyData[dateStr] || null;
 
       cells.push({
         type: 'day',
@@ -220,14 +201,14 @@ export default function CalendarView({ trades = [], onViewTrade, onOpenTradeModa
     }
 
     return cells;
-  }, [year, month, dailyData, hasTrades]);
+  }, [year, month, dailyData]);
 
   // Performance Bar Chart Data dynamically filtered by 'This Month' | 'This Week' | 'Last Month'
   const weeklyBarsData = useMemo(() => {
     const daysList = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
     if (!hasTrades) {
-      return DEMO_MONTH_DATA.performanceSets[weeklyFilter] || DEMO_MONTH_DATA.performanceSets['This Month'];
+      return daysList.map((d) => ({ day: d, pnl: 0 }));
     }
 
     const now = new Date();
@@ -432,7 +413,7 @@ export default function CalendarView({ trades = [], onViewTrade, onOpenTradeModa
           <div className={`text-[9px] sm:text-[10px] font-semibold mt-0.5 truncate ${
             monthStats.netProfit >= 0 ? 'text-[#00e676]' : 'text-rose-500'
           }`}>
-            ▲ +{monthStats.netPercent}%
+            {monthStats.netProfit >= 0 ? '▲ +' : '▼ '}{Math.abs(monthStats.netPercent)}%
           </div>
         </div>
       </div>

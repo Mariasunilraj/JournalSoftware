@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { formatINR } from '../utils/calculations';
 import { readExcelFile, matchTradebookExecutions } from '../utils/excelParser';
+import { getActiveSession } from '../utils/auth';
+import { DEFAULT_LOT_SIZES } from '../utils/constants';
 
 export default function ContractNoteModal({
   isOpen,
@@ -41,9 +43,17 @@ export default function ContractNoteModal({
   const [status, setStatus] = useState('idle'); // 'idle' | 'reading' | 'parsing' | 'review'
   const [error, setError] = useState(null);
 
-  // Gemini API Key management
+  // Gemini API Key management (session-only memory to prevent XSS exposure via localStorage)
   const [apiKey, setApiKey] = useState(() => {
-    return localStorage.getItem('delta_gemini_api_key') || '';
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('delta_gemini_api_key')) {
+        localStorage.removeItem('delta_gemini_api_key');
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        return sessionStorage.getItem('delta_gemini_api_key') || '';
+      }
+    } catch (e) {}
+    return '';
   });
   const [showKeyInput, setShowKeyInput] = useState(false);
 
@@ -59,14 +69,21 @@ export default function ContractNoteModal({
   // Selected trade IDs for import
   const [selectedIndices, setSelectedIndices] = useState([]);
 
-  // Save API key to localStorage when updated
+  // Save API key strictly in sessionStorage (cleared on tab/window close)
   const handleSaveApiKey = (val) => {
     setApiKey(val);
-    if (val.trim()) {
-      localStorage.setItem('delta_gemini_api_key', val.trim());
-    } else {
-      localStorage.removeItem('delta_gemini_api_key');
-    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('delta_gemini_api_key');
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        if (val.trim()) {
+          sessionStorage.setItem('delta_gemini_api_key', val.trim());
+        } else {
+          sessionStorage.removeItem('delta_gemini_api_key');
+        }
+      }
+    } catch (e) {}
   };
 
   // Process File (Excel .xlsx / .xls, .csv, or .pdf)
@@ -238,9 +255,16 @@ export default function ContractNoteModal({
         };
       }
 
+      const session = getActiveSession();
+      const headers = { 'Content-Type': 'application/json' };
+      if (session?.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+
       const res = await fetch('/api/ai/parse-contract-note', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers,
         body: JSON.stringify(payload),
       });
 
@@ -249,6 +273,9 @@ export default function ContractNoteModal({
       if (!res.ok) {
         if (data.needsApiKey) {
           setShowKeyInput(true);
+        }
+        if (res.status === 401) {
+          throw new Error('Authentication required. Please sign in to parse contract notes.');
         }
         throw new Error(data.error || 'Failed to parse file with AI.');
       }
@@ -262,10 +289,15 @@ export default function ContractNoteModal({
         const entry = Number(t.entryPrice) || 0;
         const exit = Number(t.exitPrice) || 0;
         const qty = Number(t.quantity) || 0;
-        const gross = Number(t.grossPnL) || (exit - entry) * qty;
+        const isShort = t.direction === 'Short' || t.optionAction === 'Sell';
+        const fallbackGross = isShort ? (entry - exit) * qty : (exit - entry) * qty;
+        const gross = t.grossPnL !== undefined && t.grossPnL !== null && !isNaN(t.grossPnL)
+          ? Number(t.grossPnL)
+          : fallbackGross;
         const charges = Number(t.charges) || 0;
         const net = Number(t.netPnL) || gross - charges;
         const isCall = t.tradeType === 'Call' || t.optionType === 'CE' || t.symbol?.includes('CE');
+        const defaultLot = DEFAULT_LOT_SIZES[t.underlying] || (t.underlying === 'BANKNIFTY' ? 30 : 65);
 
         return {
           id: `TRD-AI-${Date.now().toString().slice(-6)}-${idx}`,
@@ -274,7 +306,7 @@ export default function ContractNoteModal({
           exitTime: t.exitTime || '10:15',
           symbol: t.symbol || 'NIFTY OPTION',
           underlying: t.underlying || 'NIFTY',
-          exchange: 'NSE',
+          exchange: t.exchange || 'NSE',
           segment: t.segment || 'Options',
           direction: t.direction || 'Long',
           optionType: isCall ? 'CE' : 'PE',
@@ -282,8 +314,8 @@ export default function ContractNoteModal({
           tradeType: isCall ? 'Call' : 'Put',
           strikePrice: Number(t.strikePrice) || 25000,
           expiryDate: t.expiryDate || t.date || new Date().toISOString().slice(0, 10),
-          lotSize: (t.underlying === 'BANKNIFTY' ? 15 : 25),
-          lots: Math.max(1, Math.round(qty / (t.underlying === 'BANKNIFTY' ? 15 : 25))),
+          lotSize: defaultLot,
+          lots: Math.max(1, Math.round(qty / defaultLot)),
           quantity: qty,
           entryPrice: entry,
           exitPrice: exit,

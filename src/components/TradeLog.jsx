@@ -18,7 +18,7 @@ import {
   LayoutGrid,
   List,
 } from 'lucide-react';
-import { RULE_VIOLATIONS, INDEX_CONFIG } from '../utils/constants';
+import { RULE_VIOLATIONS, INDEX_CONFIG, DEFAULT_LOT_SIZES } from '../utils/constants';
 import { formatINR, formatIndianDate } from '../utils/calculations';
 import { calculateIndianCharges } from '../utils/chargesCalculator';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
@@ -65,7 +65,7 @@ export default function TradeLog({
     symbol: '',
     tradeType: 'Call', // 'Call' or 'Put'
     lots: '',
-    lotSize: 25,
+    lotSize: DEFAULT_LOT_SIZES.NIFTY || 65,
     quantity: '',
     entryPrice: '',
     exitPrice: '',
@@ -200,12 +200,12 @@ export default function TradeLog({
 
       if (field === 'symbol') {
         const symUpper = (val || '').toUpperCase();
-        let defaultLot = 25;
-        if (symUpper.includes('BANKNIFTY')) defaultLot = 15;
-        else if (symUpper.includes('SENSEX')) defaultLot = 10;
-        else if (symUpper.includes('FINNIFTY')) defaultLot = 25;
-        else if (symUpper.includes('MIDCPNIFTY')) defaultLot = 50;
-        else if (symUpper.includes('BANKEX')) defaultLot = 15;
+        let defaultLot = DEFAULT_LOT_SIZES.NIFTY || 65;
+        if (symUpper.includes('BANKNIFTY')) defaultLot = DEFAULT_LOT_SIZES.BANKNIFTY || 30;
+        else if (symUpper.includes('SENSEX')) defaultLot = DEFAULT_LOT_SIZES.SENSEX || 20;
+        else if (symUpper.includes('FINNIFTY')) defaultLot = DEFAULT_LOT_SIZES.FINNIFTY || 60;
+        else if (symUpper.includes('MIDCPNIFTY')) defaultLot = DEFAULT_LOT_SIZES.MIDCPNIFTY || 120;
+        else if (symUpper.includes('BANKEX')) defaultLot = DEFAULT_LOT_SIZES.BANKEX || 30;
         updated.lotSize = defaultLot;
 
         const numMatch = symUpper.match(/\d{4,6}/);
@@ -220,7 +220,7 @@ export default function TradeLog({
 
       if (field === 'lots') {
         const lts = parseFloat(val) || 0;
-        const lSize = parseFloat(prev.lotSize) || 25;
+        const lSize = parseFloat(prev.lotSize) || (DEFAULT_LOT_SIZES.NIFTY || 65);
         updated.quantity = lts > 0 ? lts * lSize : '';
       }
 
@@ -234,7 +234,7 @@ export default function TradeLog({
 
       if (field === 'quantity') {
         const qty = parseFloat(val) || 0;
-        const lSize = parseFloat(prev.lotSize) || 25;
+        const lSize = parseFloat(prev.lotSize) || (DEFAULT_LOT_SIZES.NIFTY || 65);
         if (qty > 0 && lSize > 0) {
           updated.lots = Math.round(qty / lSize);
         } else {
@@ -248,7 +248,8 @@ export default function TradeLog({
       let chgs = parseFloat(field === 'charges' ? val : prev.charges) || 0;
 
       if (entry > 0 && exit > 0 && qty > 0) {
-        const gross = (exit - entry) * qty;
+        const isShort = updated.direction === 'Short' || updated.optionAction === 'Sell';
+        const gross = isShort ? (entry - exit) * qty : (exit - entry) * qty;
 
         if (field !== 'charges' && !userEditedCharges) {
           const breakdown = calculateIndianCharges({
@@ -312,7 +313,9 @@ export default function TradeLog({
       charges = breakdown.totalCharges;
     }
 
-    const gross = parseFloat(quickForm.grossProfit) || Number(((exit - entry) * qty).toFixed(2));
+    const isShort = quickForm.direction === 'Short' || quickForm.optionAction === 'Sell';
+    const computedGross = isShort ? (entry - exit) * qty : (exit - entry) * qty;
+    const gross = parseFloat(quickForm.grossProfit) || Number(computedGross.toFixed(2));
     const net = Number((gross - charges).toFixed(2));
     const isCall = quickForm.tradeType === 'Call';
     const isMistake = quickForm.mistake && !quickForm.mistake.includes('None');
@@ -335,7 +338,7 @@ export default function TradeLog({
       tradeType: quickForm.tradeType,
       strikePrice: quickForm.strikePrice || null,
       expiryDate: quickForm.expiryDate,
-      lotSize: Number(quickForm.lotSize) || 25,
+      lotSize: Number(quickForm.lotSize) || (DEFAULT_LOT_SIZES.NIFTY || 65),
       lots: Number(quickForm.lots) || 1,
       quantity: qty,
       entryPrice: entry,

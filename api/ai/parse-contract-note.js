@@ -1,3 +1,8 @@
+import { getAuthenticatedUser } from '../_auth.js';
+import { matchFillsToTrades, enrichMatchedTrades } from '../_charges.js';
+
+const MAX_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15MB limit
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
@@ -7,11 +12,23 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // 1. Require Authenticated Session (derive user identity and protect Gemini quota)
+  const sessionUser = getAuthenticatedUser(req);
+  if (!sessionUser || !sessionUser.userId) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in to parse contract notes.' });
+  }
+
+  // 2. Cap Request Size
+  const contentLength = parseInt(req.headers['content-length'] || '0', 10);
+  if (contentLength > MAX_PAYLOAD_BYTES) {
+    return res.status(413).json({ error: 'Payload too large. Maximum file upload size is 15MB.' });
+  }
+
   try {
-    const { fileBase64, mimeType = 'application/pdf', apiKey: userApiKey, pdfPassword } = req.body || {};
+    const { fileBase64, mimeType = 'application/pdf', apiKey: userApiKey } = req.body || {};
 
     if (!fileBase64) {
-      return res.status(400).json({ error: 'Please upload a PDF contract note file.' });
+      return res.status(400).json({ error: 'Please upload a PDF contract note or tradebook file.' });
     }
 
     const apiKey = userApiKey || process.env.GEMINI_API_KEY;
@@ -24,47 +41,76 @@ export default async function handler(req, res) {
 
     if (apiKey && !apiKey.startsWith('AIzaSy')) {
       return res.status(400).json({
-        error: "Invalid Gemini API key. Google Gemini API keys from Google AI Studio (aistudio.google.com) start with 'AIzaSy...'. The provided key appears to be an Azure or external token. Excel & CSV tradebooks are parsed automatically without any key!",
+        error: "Invalid Gemini API key. Google Gemini API keys from Google AI Studio (aistudio.google.com) start with 'AIzaSy...'.",
         needsApiKey: true,
       });
     }
 
-    const systemPrompt = `You are an expert Indian Stock & Derivatives (NSE/BSE) contract note and tradebook parser.
-Your task is to analyze the uploaded broker Contract Note / Trade Confirmation / Tradebook PDF (from brokers like Zerodha, Groww, Angel One, Dhan, Upstox, Kotak Neo, Shoonya, ICICI Direct, HDFC Sky, Fyers, etc.).
+    // 3. Raw Fills Prompt: Ask Gemini to extract raw executed fills only without doing arithmetic
+    const systemPrompt = `You are an expert Indian Stock & Derivatives (NSE/BSE) contract note and tradebook data extractor.
+Your task is to analyze the uploaded broker Contract Note / Trade Confirmation / Tradebook document (Zerodha, Groww, Angel One, Dhan, Upstox, Kotak Neo, Shoonya, ICICI Direct, HDFC Sky, Fyers, etc.).
 
-Analyze all executed trades in the document and match corresponding Buy and Sell orders for the same instrument to produce complete round-trip trades.
-
-For each trade, extract and compute:
-1. "date": Trade execution date in YYYY-MM-DD format.
-2. "symbol": Full trading symbol, e.g. "NIFTY 25000 CE", "BANKNIFTY 52000 PE", "RELIANCE", "TCS".
-3. "underlying": The index or stock name, e.g. "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "RELIANCE".
-4. "segment": One of ["Options", "Futures", "Equity"].
-5. "tradeType": "Call" if Call option (CE) or Long equity, "Put" if Put option (PE).
-6. "optionType": "CE" for Call, "PE" for Put, or null for Equity/Futures.
-7. "strikePrice": Strike price number (e.g. 25000), or null for Equity.
-8. "expiryDate": Option/Future expiry date (YYYY-MM-DD) if available, otherwise trade date.
-9. "entryTime": Approximate execution entry time (e.g. "09:35") or "09:30".
-10. "exitTime": Approximate execution exit time (e.g. "10:15") or "15:15".
-11. "quantity": Executed quantity (positive integer).
-12. "entryPrice": Buy average price per unit (number).
-13. "exitPrice": Sell average price per unit (number).
-14. "grossPnL": (exitPrice - entryPrice) * quantity (number rounded to 2 decimals).
-15. "charges": Proportionate statutory charges + brokerage for this trade. Apply official Government circular rates (FY 2026-27): STT = 0.15% on sell premium turnover (Options) or 0.05% on sell turnover (Futures), Stamp duty = 0.003% on buy premium turnover, NSE options turnover = 0.03553%, SEBI fee = 0.0001% (₹10/Cr), Brokerage = broker-specific (typically ₹20/order), GST = 18% on (Brokerage + NSE + SEBI).
-16. "netPnL": grossPnL - charges (number rounded to 2 decimals).
-17. "strategy": Strategy detected, e.g. "Intraday Options", "Momentum", "Breakout", "Expiry Scalp".
-18. "notes": Brief summary, e.g. "Contract note execution for NIFTY 25000 CE".
+Do NOT calculate charges, taxes, gross P&L, or net P&L arithmetic. Extract the exact executed trade fills from the document:
+1. "broker": Name of the detected broker (e.g. "Zerodha", "Groww", "Angel One", "Dhan", etc.) or "Broker Contract Note".
+2. "contractNoteNo": Contract note or settlement number if visible, otherwise null.
+3. "tradeDate": Execution date in YYYY-MM-DD format.
+4. "fills": Array of executed trade fills with:
+   - "symbol": Full trading symbol (e.g. "NIFTY 24500 CE", "BANKNIFTY 52000 PE", "RELIANCE", "TCS").
+   - "underlying": Underlying index/stock ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "RELIANCE", etc.).
+   - "segment": "Options", "Futures", or "Equity".
+   - "exchange": "NSE" or "BSE".
+   - "side": "BUY" or "SELL".
+   - "quantity": Traded quantity (positive integer).
+   - "price": Execution price per unit (number).
+   - "tradeTime": Execution time (e.g. "09:35:12" or "09:35") if visible, otherwise null.
+   - "tradeDate": Trade date (YYYY-MM-DD) if available.
+   - "optionType": "CE" for Call, "PE" for Put, or null for Equity/Futures.
+   - "strikePrice": Strike price number (e.g. 24500), or null for Equity/Futures.
+   - "expiryDate": Option/Future expiry date (YYYY-MM-DD) if available.
 
 IMPORTANT:
 - Output MUST be a strict JSON object with this exact structure:
 {
-  "broker": "Detected Broker Name (e.g. Zerodha, Groww, Angel One, Dhan, etc.)",
-  "contractNoteNo": "Contract note / settlement number if visible",
+  "broker": "string",
+  "contractNoteNo": "string or null",
   "tradeDate": "YYYY-MM-DD",
-  "totalCharges": 0.00,
-  "trades": [
-    { ...trade fields... }
-  ]
+  "fills": [
+    {
+      "symbol": "string",
+      "underlying": "string",
+      "segment": "Options",
+      "exchange": "NSE",
+      "side": "BUY",
+      "quantity": 25,
+      "price": 105.5,
+      "tradeTime": "09:35",
+      "tradeDate": "2026-11-28",
+      "optionType": "CE",
+      "strikePrice": 24500,
+      "expiryDate": "2026-12-04"
+    }
+  ],
+  "trades": []
 }
+- If the document is already presented as closed round-trip trades with both buy and sell legs, you may also output:
+  "trades": [
+    {
+      "symbol": "string",
+      "underlying": "string",
+      "segment": "Options",
+      "exchange": "NSE",
+      "direction": "Long",
+      "optionType": "CE",
+      "strikePrice": 24500,
+      "expiryDate": "YYYY-MM-DD",
+      "quantity": 25,
+      "entryPrice": 105.5,
+      "exitPrice": 125.0,
+      "entryTime": "09:35",
+      "exitTime": "10:15",
+      "date": "YYYY-MM-DD"
+    }
+  ]
 - Return ONLY valid JSON, without any markdown formatting or commentary.`;
 
     const cleanBase64 = fileBase64.replace(/^data:[^;]+;base64,/, '');
@@ -78,7 +124,6 @@ IMPORTANT:
         },
       });
     } else {
-      // For CSV / Excel text, send as direct text prompt (Gemini accepts text natively)
       const textContent = Buffer.from(cleanBase64, 'base64').toString('utf-8');
       parts.push({
         text: `Broker Tradebook / P&L Export Data (CSV):\n\`\`\`csv\n${textContent}\n\`\`\``,
@@ -100,12 +145,11 @@ IMPORTANT:
       },
     };
 
+    // 4. Modern Supported Model List (removed discontinued gemini-1.5-* models)
     const candidateModels = [
       'gemini-2.5-flash',
       'gemini-2.0-flash',
-      'gemini-1.5-flash',
-      'gemini-1.5-flash-latest',
-      'gemini-1.5-pro',
+      'gemini-2.0-flash-lite',
     ];
 
     let response = null;
@@ -113,10 +157,14 @@ IMPORTANT:
 
     for (const model of candidateModels) {
       try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        // 5. Send API key in 'x-goog-api-key' header (NEVER leak in URL query parameter)
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const respAttempt = await fetch(geminiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body: JSON.stringify(requestPayload),
         });
 
@@ -134,7 +182,6 @@ IMPORTANT:
 
         lastErrMessage = parsedMsg;
 
-        // If model is discontinued or not found, try the next model
         if (
           respAttempt.status === 404 ||
           parsedMsg.includes('no longer available') ||
@@ -143,7 +190,6 @@ IMPORTANT:
         ) {
           continue;
         } else {
-          // If it's a key or auth error, don't keep trying
           response = respAttempt;
           break;
         }
@@ -169,27 +215,40 @@ IMPORTANT:
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
     if (!rawText) {
-      return res.status(500).json({ error: 'AI did not return any trade data from this PDF.' });
+      return res.status(500).json({ error: 'AI did not return any trade data from this file.' });
     }
 
     let parsedResult;
     try {
       parsedResult = JSON.parse(rawText);
     } catch (e) {
-      // Clean possible backticks
       const cleaned = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
       parsedResult = JSON.parse(cleaned);
     }
 
+    const defaultDate = parsedResult.tradeDate || new Date().toISOString().slice(0, 10);
+
+    // 6. Compute exact P&L and charges using calculateIndianCharges() (No LLM math)
+    let processedTrades = [];
+    if (Array.isArray(parsedResult.fills) && parsedResult.fills.length > 0) {
+      processedTrades = matchFillsToTrades(parsedResult.fills, defaultDate);
+    } else if (Array.isArray(parsedResult.trades) && parsedResult.trades.length > 0) {
+      processedTrades = enrichMatchedTrades(parsedResult.trades, defaultDate);
+    }
+
+    const totalCalculatedCharges = Number(
+      processedTrades.reduce((acc, t) => acc + (t.charges || 0), 0).toFixed(2)
+    );
+
     return res.status(200).json({
       success: true,
       broker: parsedResult.broker || 'Contract Note',
-      tradeDate: parsedResult.tradeDate || new Date().toISOString().slice(0, 10),
-      totalCharges: parsedResult.totalCharges || 0,
-      trades: Array.isArray(parsedResult.trades) ? parsedResult.trades : [],
+      tradeDate: defaultDate,
+      totalCharges: totalCalculatedCharges,
+      trades: processedTrades,
     });
   } catch (err) {
     console.error('Contract note parse error:', err);
-    return res.status(500).json({ error: err.message || 'Failed to parse contract note PDF' });
+    return res.status(500).json({ error: err.message || 'Failed to parse contract note file' });
   }
 }

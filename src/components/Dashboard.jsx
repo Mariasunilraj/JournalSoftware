@@ -175,19 +175,19 @@ export default function Dashboard({
   const journeyStats = useMemo(() => {
     if (!hasTrades) {
       return {
-        totalProfitAfterTax: 184650.0,
-        totalLossWithTax: 74230.5,
-        netOutcome: 110419.5,
+        totalProfitAfterTax: 0,
+        totalLossWithTax: 0,
+        netOutcome: 0,
         isNetGain: true,
-        winGrossProfit: 196850.0,
-        winCharges: 12200.0,
-        lossGrossLoss: 66800.0,
-        lossCharges: 7430.5,
-        totalTaxes: 19630.5,
-        winningTradesCount: 38,
-        losingTradesCount: 18,
-        totalClosedTrades: 56,
-        profitRatio: 71.3,
+        winGrossProfit: 0,
+        winCharges: 0,
+        lossGrossLoss: 0,
+        lossCharges: 0,
+        totalTaxes: 0,
+        winningTradesCount: 0,
+        losingTradesCount: 0,
+        totalClosedTrades: 0,
+        profitRatio: 0,
       };
     }
 
@@ -253,15 +253,11 @@ export default function Dashboard({
     return [...wins].sort((a, b) => Number(b.netPnL) - Number(a.netPnL))[0];
   }, [hasTrades, safeTrades]);
 
-  const displayLargeWinAmount = hasTrades
-    ? largestWinTrade ? Number(largestWinTrade.netPnL) : 0
-    : 12450.75;
+  const displayLargeWinAmount = largestWinTrade ? Number(largestWinTrade.netPnL) : 0;
 
-  const displayLargeWinText = hasTrades
-    ? largestWinTrade
-      ? `On ${formatIndianDate(largestWinTrade.date)} • ${largestWinTrade.symbol || 'NIFTY'}`
-      : 'No winning trades yet'
-    : 'On 24 Nov 2026 • NIFTY 25750 PE';
+  const displayLargeWinText = largestWinTrade
+    ? `On ${formatIndianDate(largestWinTrade.date)} • ${largestWinTrade.symbol || 'NIFTY'}`
+    : 'No winning trades yet';
 
   // 2. Largest Loss Trade (New Requirement: Displayed under Largest Win)
   const largestLossTrade = useMemo(() => {
@@ -272,43 +268,21 @@ export default function Dashboard({
     return [...losses].sort((a, b) => Number(a.netPnL) - Number(b.netPnL))[0];
   }, [hasTrades, safeTrades]);
 
-  const displayLargeLossAmount = hasTrades
-    ? largestLossTrade ? Number(largestLossTrade.netPnL) : 0
-    : -8250.00;
+  const displayLargeLossAmount = largestLossTrade ? Number(largestLossTrade.netPnL) : 0;
 
-  const displayLargeLossText = hasTrades
-    ? largestLossTrade
-      ? `On ${formatIndianDate(largestLossTrade.date)} • ${largestLossTrade.symbol || 'BANKNIFTY'}`
-      : 'No loss trades recorded'
-    : 'On 18 Nov 2026 • BANKNIFTY 56200 CE';
+  const displayLargeLossText = largestLossTrade
+    ? `On ${formatIndianDate(largestLossTrade.date)} • ${largestLossTrade.symbol || 'BANKNIFTY'}`
+    : 'No loss trades recorded';
 
   // 3. Trade Equity Values
-  const displayEquity = hasTrades ? currentEquity : 124850.50;
+  const displayEquity = currentEquity;
 
   // 4. Trade Outcome Values
-  const displayWinRate = hasTrades
-    ? totalTrades > 0 ? Math.round(winRate) : 0
-    : 68;
-  const displayLossRate = hasTrades
-    ? totalTrades > 0 ? Math.max(0, 100 - displayWinRate) : 0
-    : 32;
+  const displayWinRate = hasTrades && totalTrades > 0 ? Math.round(winRate) : 0;
+  const displayLossRate = hasTrades && totalTrades > 0 ? Math.max(0, 100 - displayWinRate) : 0;
 
   // 5. Monthly Net Income Data & Interactive Bar Selection
   const monthlyList = useMemo(() => {
-    if (!hasTrades) {
-      // Realistic demo dataset with both profit and loss months for demonstration
-      return [
-        { key: '2026-04', label: 'Apr', year: '2026', netPnL: 14200.00, trades: 12 },
-        { key: '2026-05', label: 'May', year: '2026', netPnL: -6450.00, trades: 15 },
-        { key: '2026-06', label: 'Jun', year: '2026', netPnL: 22800.00, trades: 20 },
-        { key: '2026-07', label: 'Jul', year: '2026', netPnL: -3120.00, trades: 8 },
-        { key: '2026-08', label: 'Aug', year: '2026', netPnL: 18900.00, trades: 16 },
-        { key: '2026-09', label: 'Sep', year: '2026', netPnL: 27400.00, trades: 22 },
-        { key: '2026-10', label: 'Oct', year: '2026', netPnL: -11500.00, trades: 19 },
-        { key: '2026-11', label: 'Nov', year: '2026', netPnL: 32760.25, trades: 25 },
-      ];
-    }
-
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const safeMonthlyMap = monthlyPnLMap && typeof monthlyPnLMap === 'object' ? monthlyPnLMap : {};
     const keys = Object.keys(safeMonthlyMap).sort();
@@ -342,7 +316,7 @@ export default function Dashboard({
         trades: 0,
       },
     ];
-  }, [hasTrades, monthlyPnLMap]);
+  }, [monthlyPnLMap]);
 
   // Selected Month State (defaults to the latest month in the list)
   const [selectedMonthKey, setSelectedMonthKey] = useState(null);
@@ -367,37 +341,7 @@ export default function Dashboard({
 
   // 6. Recent 3 executed trades
   const recentTrades = useMemo(() => {
-    if (!hasTrades) {
-      return [
-        {
-          id: 'demo-1',
-          symbol: 'NIFTY 25750 PE',
-          type: 'PUT',
-          date: '24 Nov 2026',
-          time: '09:30',
-          netPnL: 12450.75,
-          isProfit: true,
-        },
-        {
-          id: 'demo-2',
-          symbol: 'NIFTY 25600 CE',
-          type: 'CALL',
-          date: '23 Nov 2026',
-          time: '14:20',
-          netPnL: -2143.26,
-          isProfit: false,
-        },
-        {
-          id: 'demo-3',
-          symbol: 'BANKNIFTY 56700 CE',
-          type: 'CALL',
-          date: '22 Nov 2026',
-          time: '11:15',
-          netPnL: 3210.50,
-          isProfit: true,
-        },
-      ];
-    }
+    if (!hasTrades) return [];
     return [...safeTrades]
       .filter((t) => t && t.status !== 'Open')
       .sort((a, b) => {
@@ -823,7 +767,12 @@ export default function Dashboard({
 
         {/* List of 3 Recent Trades */}
         <div className="space-y-2">
-          {recentTrades.map((t) => {
+          {recentTrades.length === 0 ? (
+            <div className="p-4 text-center text-neutral-500 text-xs rounded-xl bg-black/40 border border-neutral-800/60">
+              No closed trades recorded yet. Log a trade or import a contract note to see recent activity.
+            </div>
+          ) : (
+            recentTrades.map((t) => {
             const isProfit = t.isProfit;
             const isCall = t.type === 'CALL';
 
@@ -883,7 +832,7 @@ export default function Dashboard({
                 </div>
               </div>
             );
-          })}
+          }))}
         </div>
       </div>
 
