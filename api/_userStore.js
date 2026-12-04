@@ -37,15 +37,11 @@ function saveLocalVault(users) {
 }
 
 /**
- * Finds user by username, email, or handle prefix.
- * Guarantees that handles like 'alice' match 'alice@example.com'
- * to prevent any other person from claiming an existing user's handle.
+ * Finds user by exact case-insensitive username or email match.
  */
 export async function findUserByIdentifier(identifier) {
   if (!identifier) return null;
   const clean = String(identifier).trim().toLowerCase();
-  const handle = clean.includes('@') ? clean.split('@')[0] : clean;
-  const altClean = clean.includes('@') ? clean.replace('@', '') : `${clean}@gmail.com`;
 
   const sql = getDatabase();
   if (sql) {
@@ -56,11 +52,6 @@ export async function findUserByIdentifier(identifier) {
         FROM delta_users
         WHERE LOWER(username) = ${clean}
            OR LOWER(email) = ${clean}
-           OR LOWER(username) = ${altClean}
-           OR LOWER(email) = ${altClean}
-           OR LOWER(username) = ${handle}
-           OR SPLIT_PART(LOWER(email), '@', 1) = ${handle}
-           OR SPLIT_PART(LOWER(username), '@', 1) = ${handle}
         LIMIT 1;
       `;
       if (rows && rows.length > 0) {
@@ -77,17 +68,8 @@ export async function findUserByIdentifier(identifier) {
   return (
     vault.find(
       (u) =>
-        (u.username && (
-          u.username.toLowerCase() === clean ||
-          u.username.toLowerCase() === altClean ||
-          u.username.toLowerCase() === handle ||
-          u.username.toLowerCase().split('@')[0] === handle
-        )) ||
-        (u.email && (
-          u.email.toLowerCase() === clean ||
-          u.email.toLowerCase() === altClean ||
-          u.email.toLowerCase().split('@')[0] === handle
-        ))
+        (u.username && u.username.toLowerCase() === clean) ||
+        (u.email && u.email.toLowerCase() === clean)
     ) || null
   );
 }
@@ -122,32 +104,12 @@ export async function findUserById(userId) {
 }
 
 /**
- * Creates a new user record with strict uniqueness enforcement.
- * Throws DUPLICATE_USER error if the username, email, or handle is already registered.
- * Never overwrites an existing user account.
+ * Creates a new user record enforced by database unique indexes on LOWER(username) and LOWER(email).
+ * Throws DUPLICATE_USER error on unique constraint violation (23505).
  */
 export async function createUser({ id, username, email, name, passwordHash }) {
   const cleanUsername = username.trim().toLowerCase();
   const cleanEmail = email.trim().toLowerCase();
-
-  // 1. Pre-validation: check if an account with this username or handle already exists
-  const existingUser = await findUserByIdentifier(cleanUsername);
-  if (existingUser) {
-    const err = new Error(`The username "${cleanUsername}" is already reserved by another trader. Please choose a different username.`);
-    err.code = 'DUPLICATE_USER';
-    err.field = 'username';
-    throw err;
-  }
-
-  if (cleanEmail && cleanEmail !== cleanUsername) {
-    const existingEmail = await findUserByIdentifier(cleanEmail);
-    if (existingEmail) {
-      const err = new Error(`The email "${cleanEmail}" is already registered to an existing account. No one can re-register or use an existing email.`);
-      err.code = 'DUPLICATE_USER';
-      err.field = 'email';
-      throw err;
-    }
-  }
 
   const userRecord = {
     id: id || `usr_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`,
@@ -169,25 +131,36 @@ export async function createUser({ id, username, email, name, passwordHash }) {
       return userRecord;
     } catch (err) {
       if (err.code === '23505' || err.message?.includes('duplicate key') || err.message?.includes('unique constraint')) {
-        const dupErr = new Error('This username or email is already registered and protected. It cannot be re-registered or used by another user.');
+        const constraint = String(err.constraint || err.message || '').toLowerCase();
+        const isEmailConflict = constraint.includes('email');
+        const dupErr = new Error(
+          isEmailConflict
+            ? `The email "${cleanEmail}" is already registered to an existing account. Please sign in.`
+            : `The username "${cleanUsername}" is already taken. Please choose a different username or sign in.`
+        );
         dupErr.code = 'DUPLICATE_USER';
+        dupErr.field = isEmailConflict ? 'email' : 'username';
         throw dupErr;
       }
       console.warn('Database createUser write warning (falling back to vault):', err.message);
     }
   }
 
-  // Local & in-memory vault fallback (with strict uniqueness check)
+  // Local & in-memory vault fallback (exact uniqueness check)
   const vault = getLocalVault();
-  const duplicateInVault = vault.find(
-    (u) =>
-      (u.username && u.username.toLowerCase() === cleanUsername) ||
-      (u.email && u.email.toLowerCase() === cleanEmail)
-  );
-
-  if (duplicateInVault) {
-    const dupErr = new Error('This username or email is already registered and protected. It cannot be re-registered or used by another user.');
+  const duplicateUsername = vault.find((u) => u.username && u.username.toLowerCase() === cleanUsername);
+  if (duplicateUsername) {
+    const dupErr = new Error(`The username "${cleanUsername}" is already taken. Please choose a different username or sign in.`);
     dupErr.code = 'DUPLICATE_USER';
+    dupErr.field = 'username';
+    throw dupErr;
+  }
+
+  const duplicateEmail = vault.find((u) => u.email && u.email.toLowerCase() === cleanEmail);
+  if (duplicateEmail) {
+    const dupErr = new Error(`The email "${cleanEmail}" is already registered to an existing account. Please sign in.`);
+    dupErr.code = 'DUPLICATE_USER';
+    dupErr.field = 'email';
     throw dupErr;
   }
 

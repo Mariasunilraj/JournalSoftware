@@ -6,7 +6,7 @@ import {
   createServerSession,
   serializeSessionCookie,
 } from '../_auth.js';
-import { findUserByIdentifier, createUser } from '../_userStore.js';
+import { createUser } from '../_userStore.js';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -59,26 +59,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
     }
 
-    // 2. Strict Uniqueness Check: Nobody can use another person's username or email
-    const existingByUsername = await findUserByIdentifier(rawUsername);
-    if (existingByUsername) {
-      return res.status(409).json({
-        error: `The username "${rawUsername}" is already taken by another trader. Please choose a different username or sign in.`,
-        field: 'username',
-      });
-    }
-
-    if (rawEmail && rawEmail !== rawUsername) {
-      const existingByEmail = await findUserByIdentifier(rawEmail);
-      if (existingByEmail) {
-        return res.status(409).json({
-          error: `The email "${rawEmail}" is already registered to an existing account. No one can re-register or use an existing email. Please sign in.`,
-          field: 'email',
-        });
-      }
-    }
-
-    // Hash password with bcrypt (12 rounds)
+    // Hash password with bcrypt (12 rounds); uniqueness enforced via DB unique indexes on username & email
     const passwordHash = await hashPassword(password);
     const newId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
 
