@@ -38,14 +38,16 @@ function adaptVercelHandler(handler) {
 
 // Built-in Local Master Sync Middleware for instant Phone <-> Laptop Wi-Fi Sync
 function localSyncPlugin() {
-  const dataDir = path.resolve(process.cwd(), '.storage')
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true })
-  }
-
   return {
     name: 'local-sync-plugin',
     async configureServer(server) {
+      if (server.config.mode === 'test') return
+
+      const dataDir = path.resolve(process.cwd(), '.storage')
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true })
+      }
+
       const [
         { default: loginHandler },
         { default: registerHandler },
