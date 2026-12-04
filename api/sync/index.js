@@ -56,51 +56,7 @@ export default async function handler(req, res) {
         });
       }
 
-      // STRICT MULTI-TENANT ISOLATION:
-      // Only Sunil's verified account (mariasunilraj8@gmail.com) can recover legacy trades from 'usr_sunil_08'.
-      // Any other user strictly gets empty arrays (zero initial data).
-      const isSunil =
-        (sessionUser.email && sessionUser.email.toLowerCase() === 'mariasunilraj8@gmail.com') ||
-        (sessionUser.username && sessionUser.username.toLowerCase() === 'mariasunilraj8');
-
-      if (isSunil) {
-        try {
-          const legacyRows = await sql`
-            SELECT trades, diary, capital_logs, settings, updated_at
-            FROM delta_sync_records
-            WHERE user_id IN ('usr_sunil_08', 'default', 'usr_default', 'usr_maria_sunil_raj')
-            ORDER BY updated_at DESC
-            LIMIT 1;
-          `;
-
-          if (legacyRows && legacyRows.length > 0 && Array.isArray(legacyRows[0].trades) && legacyRows[0].trades.length > 0) {
-            const leg = legacyRows[0];
-            await sql`
-              INSERT INTO delta_sync_records (user_id, trades, diary, capital_logs, settings, updated_at)
-              VALUES (${userId}, ${JSON.stringify(leg.trades)}::jsonb, ${JSON.stringify(leg.diary || [])}::jsonb, ${JSON.stringify(leg.capital_logs || [])}::jsonb, ${JSON.stringify(leg.settings || null)}::jsonb, ${Date.now()})
-              ON CONFLICT (user_id) DO UPDATE SET
-                trades = EXCLUDED.trades,
-                diary = EXCLUDED.diary,
-                capital_logs = EXCLUDED.capital_logs,
-                settings = EXCLUDED.settings,
-                updated_at = EXCLUDED.updated_at;
-            `;
-
-            return res.status(200).json({
-              trades: leg.trades || [],
-              diary: leg.diary || [],
-              capitalLogs: leg.capital_logs || [],
-              settings: leg.settings || null,
-              updatedAt: Number(leg.updated_at || 0),
-              recoveredFromLegacy: true,
-            });
-          }
-        } catch (recoveryErr) {
-          console.warn('Legacy sync recovery notice:', recoveryErr.message);
-        }
-      }
-
-      // Any other user gets 0 initial trades (100% private and empty)
+      // New or unsynced user gets 0 initial trades (100% private and empty)
       return res.status(200).json({
         trades: [],
         diary: [],

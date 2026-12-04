@@ -38,7 +38,7 @@ function saveLocalVault(users) {
 
 /**
  * Finds user by username, email, or handle prefix.
- * Guarantees that handles like 'mariasunilraj8' match 'mariasunilraj8@gmail.com'
+ * Guarantees that handles like 'alice' match 'alice@example.com'
  * to prevent any other person from claiming an existing user's handle.
  */
 export async function findUserByIdentifier(identifier) {
