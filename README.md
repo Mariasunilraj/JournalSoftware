@@ -25,8 +25,8 @@ A personal trading records and analytics software built specifically for Indian 
 ### 3. Accurate Indian Statutory Charges Calculator
 Built-in automated calculator applying updated Indian tax & turnover regulations:
 - **Brokerage**: Configurable (e.g., flat ₹20/order or 0.03% for intraday equity).
-- **STT (Securities Transaction Tax)**: 0.15% on options sell premium turnover; 0.05% on futures sell turnover (effective 1 April 2026; 0.02% prior); 0.025% on intraday equity sell; 0.1% on delivery buy/sell.
-- **Exchange Turnover Charges**: NSE cash (~0.00297%), NSE Futures (~0.00173%), NSE Options (~0.03503% on premium).
+- **STT (Securities Transaction Tax)**: 0.15% on options sell premium turnover (effective 1 April 2026; 0.10% prior); 0.05% on futures sell turnover (effective 1 April 2026; 0.02% prior); 0.025% on intraday equity sell; 0.1% on delivery buy/sell.
+- **Exchange Turnover Charges**: Equity (0.00297%), Futures (0.00173%), NSE Options (0.03553% on premium), BSE Options (0.05% on premium).
 - **SEBI Charges**: ₹10 per crore (0.0001%).
 - **Stamp Duty**: Buy side state stamp charges.
 - **GST (18%)**: 18% on (Brokerage + Exchange Turnover + SEBI Turnover).
@@ -49,7 +49,7 @@ Built-in automated calculator applying updated Indian tax & turnover regulations
 - Daily Max Loss and Daily Max Trade count rules.
 
 ### 7. Data Management & Local Persistence
-- **100% Offline & Private**: Data stored locally in browser storage.
+- **Local-First with Optional Cloud Sync**: Instant local persistence in browser storage with optional cross-device cloud sync and private user accounts.
 - **Full JSON Backup**: 1-click download of all trades, diary notes, settings, and capital logs.
 - **JSON Restore**: Instant state recovery from backup file.
 - **CSV Export & Import**: Compatible with Microsoft Excel and Google Sheets.
