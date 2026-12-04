@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { formatINR } from '../utils/calculations';
 import { readExcelFile, matchTradebookExecutions } from '../utils/excelParser';
-import { getActiveSession } from '../utils/auth';
 import { DEFAULT_LOT_SIZES } from '../utils/constants';
 
 export default function ContractNoteModal({
@@ -255,16 +254,10 @@ export default function ContractNoteModal({
         };
       }
 
-      const session = getActiveSession();
-      const headers = { 'Content-Type': 'application/json' };
-      if (session?.token) {
-        headers['Authorization'] = `Bearer ${session.token}`;
-      }
-
       const res = await fetch('/api/ai/parse-contract-note', {
         method: 'POST',
         credentials: 'include',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 

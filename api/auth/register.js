@@ -105,7 +105,6 @@ export default async function handler(req, res) {
         email: newUser.email,
         name: newUser.name,
       },
-      token,
     });
   } catch (error) {
     if (

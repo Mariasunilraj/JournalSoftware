@@ -7,10 +7,18 @@ const SESSION_KEY = 'delta_active_session_v1';
  * Initialize user store hook (client-side)
  */
 export function initAuth() {
-  // Legacy cleanup if old insecure user stores exist in browser
+  // Legacy cleanup: remove old insecure browser stores and strip any persisted session token
   try {
     if (localStorage.getItem('delta_users_db_v1')) {
       localStorage.removeItem('delta_users_db_v1');
+    }
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && 'token' in parsed) {
+        const { token: _removed, ...cleanSession } = parsed;
+        localStorage.setItem(SESSION_KEY, JSON.stringify(cleanSession));
+      }
     }
   } catch (e) {}
 }
@@ -79,7 +87,6 @@ export async function login(identifier, password) {
       username: data.user.username,
       email: data.user.email,
       name: data.user.name,
-      token: data.token,
       loginTime: new Date().toISOString(),
     };
 
@@ -144,7 +151,6 @@ export async function register({ username, email, name, password }) {
       username: data.user.username,
       email: data.user.email,
       name: data.user.name,
-      token: data.token,
       loginTime: new Date().toISOString(),
     };
 
@@ -182,15 +188,8 @@ export async function logout() {
  */
 export async function verifySessionWithServer() {
   try {
-    const session = getActiveSession();
-    const headers = {};
-    if (session?.token) {
-      headers['Authorization'] = `Bearer ${session.token}`;
-    }
-
     const response = await fetch('/api/auth/me', {
       credentials: 'include',
-      headers,
     });
 
     if (!response.ok) return null;

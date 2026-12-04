@@ -171,22 +171,12 @@ export function clearSessionCookie() {
 }
 
 /**
- * Extract authenticated user from httpOnly cookie or Authorization header
+ * Extract authenticated user strictly from httpOnly session cookie
  */
 export function getAuthenticatedUser(req) {
-  // 1. Try httpOnly cookie first
   const cookies = parseCookies(req);
   if (cookies.delta_session) {
     const user = verifySignedSessionToken(cookies.delta_session);
-    if (user) return user;
-  }
-
-  // 2. Try Authorization header (Bearer <token>)
-  const authHeader = req.headers['authorization'] || req.headers['x-session-token'];
-  if (authHeader && typeof authHeader === 'string') {
-    let token = authHeader.trim();
-    if (token.startsWith('Bearer ')) token = token.slice(7).trim();
-    const user = verifySignedSessionToken(token);
     if (user) return user;
   }
 

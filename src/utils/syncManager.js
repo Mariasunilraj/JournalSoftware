@@ -61,7 +61,7 @@ export async function checkServerHealth() {
  */
 export async function pushDataToSyncServer(userId, data) {
   const session = getActiveSession();
-  if (!session || !session.token) return false;
+  if (!session || !session.id) return false;
   if (userId && session.id !== userId) return false;
 
   try {
@@ -81,7 +81,6 @@ export async function pushDataToSyncServer(userId, data) {
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${session.token}`,
       },
       body: JSON.stringify(payload),
     });
@@ -102,16 +101,13 @@ export async function pushDataToSyncServer(userId, data) {
  */
 export async function pullDataFromSyncServer(userId) {
   const session = getActiveSession();
-  if (!session || !session.token) return null;
+  if (!session || !session.id) return null;
   if (userId && session.id !== userId) return null;
 
   try {
     const res = await fetch('/api/sync', {
       cache: 'no-store',
       credentials: 'include',
-      headers: {
-        'Authorization': `Bearer ${session.token}`,
-      },
     });
     if (!res.ok) return null;
     const data = await res.json();
