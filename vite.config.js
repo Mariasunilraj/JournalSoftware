@@ -205,10 +205,19 @@ function localSyncPlugin() {
                   } catch (e) {}
                 }
 
+                const isConfirmedFullReset =
+                  parsed.isFullReset === true && parsed.confirmFullReset === 'RESET_ALL_DATA'
+                if (parsed.isFullReset === true && !isConfirmedFullReset) {
+                  res.statusCode = 400
+                  res.setHeader('Content-Type', 'application/json')
+                  res.end(JSON.stringify({ error: 'Full reset requires explicit user confirmation (confirmFullReset).' }))
+                  return
+                }
+
                 const existingUpdatedAt = existing ? Number(existing.updatedAt || 0) : 0
                 const isStaleUpdatedAt = parsed.updatedAt !== undefined && Number(parsed.updatedAt) < existingUpdatedAt
                 const isStaleBase = parsed.baseUpdatedAt !== undefined && Number(parsed.baseUpdatedAt) < existingUpdatedAt
-                if (existing && !parsed.isFullReset && (isStaleUpdatedAt || isStaleBase)) {
+                if (existing && !isConfirmedFullReset && (isStaleUpdatedAt || isStaleBase)) {
                   res.statusCode = 409
                   res.setHeader('Content-Type', 'application/json')
                   res.end(JSON.stringify({

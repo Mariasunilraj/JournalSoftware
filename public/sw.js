@@ -1,10 +1,9 @@
 // Delta Journal Service Worker - Enables PWA App Installation on Phone & Laptop
-const CACHE_NAME = 'delta-journal-v5';
+const CACHE_NAME = 'delta-journal-v6';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/manifest.json',
   '/favicon.png',
   '/logo-circle.png',
   '/logo-banner.png',
@@ -14,6 +13,9 @@ const APP_SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+  );
   self.skipWaiting();
 });
 

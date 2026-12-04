@@ -122,10 +122,19 @@ export default async function handler(req, res) {
       const existingRow = existingRows && existingRows.length > 0 ? existingRows[0] : null;
       const existingUpdatedAt = existingRow ? Number(existingRow.updated_at || 0) : 0;
 
+      const isConfirmedFullReset =
+        body.isFullReset === true && body.confirmFullReset === 'RESET_ALL_DATA';
+
+      if (body.isFullReset === true && !isConfirmedFullReset) {
+        return res.status(400).json({
+          error: 'Full reset requires explicit user confirmation (confirmFullReset).',
+        });
+      }
+
       const isStaleUpdatedAt = body.updatedAt !== undefined && Number(body.updatedAt) < existingUpdatedAt;
       const isStaleBase = body.baseUpdatedAt !== undefined && Number(body.baseUpdatedAt) < existingUpdatedAt;
 
-      if (existingRow && !body.isFullReset && (isStaleUpdatedAt || isStaleBase)) {
+      if (existingRow && !isConfirmedFullReset && (isStaleUpdatedAt || isStaleBase)) {
         return res.status(409).json({
           conflict: true,
           error: 'Sync conflict: server has newer changes.',
@@ -152,7 +161,7 @@ export default async function handler(req, res) {
       let mergedCapital = incomingCapital;
       let mergedSettings = incomingSettings;
 
-      if (existingRow && !body.isFullReset) {
+      if (existingRow && !isConfirmedFullReset) {
         // Per-record updatedAt merge for trades (respecting deletedSet tombstones)
         const tradeMap = new Map();
         (Array.isArray(existingRow.trades) ? existingRow.trades : []).forEach((t) => {
@@ -212,6 +221,41 @@ export default async function handler(req, res) {
 
       // Authoritative server clock timestamp
       const serverUpdatedAt = Math.max(Date.now(), existingUpdatedAt + 1);
+
+      // Keep previous version backup before any destructive sync (full reset or trade count reduction)
+      const prevTradesCount = Array.isArray(existingRow?.trades) ? existingRow.trades.length : 0;
+      const isDestructive = isConfirmedFullReset || (existingRow && mergedTrades.length < prevTradesCount);
+      if (existingRow && isDestructive) {
+        const reason = isConfirmedFullReset ? 'full_reset' : 'trade_deletion';
+        console.warn('[SYNC AUDIT] Destructive sync detected, saving backup:', {
+          userId,
+          reason,
+          previousTradesCount: prevTradesCount,
+          newTradesCount: mergedTrades.length,
+          backedUpAt: serverUpdatedAt,
+        });
+        await sql`
+          INSERT INTO delta_sync_backups (user_id, trades, diary, capital_logs, settings, updated_at, backed_up_at, reason)
+          VALUES (
+            ${userId},
+            ${JSON.stringify(existingRow.trades || [])}::jsonb,
+            ${JSON.stringify(existingRow.diary || [])}::jsonb,
+            ${JSON.stringify(existingRow.capital_logs || [])}::jsonb,
+            ${JSON.stringify(existingRow.settings || null)}::jsonb,
+            ${existingUpdatedAt},
+            ${serverUpdatedAt},
+            ${reason}
+          )
+          ON CONFLICT (user_id) DO UPDATE SET
+            trades = EXCLUDED.trades,
+            diary = EXCLUDED.diary,
+            capital_logs = EXCLUDED.capital_logs,
+            settings = EXCLUDED.settings,
+            updated_at = EXCLUDED.updated_at,
+            backed_up_at = EXCLUDED.backed_up_at,
+            reason = EXCLUDED.reason;
+        `;
+      }
 
       const trades = JSON.stringify(mergedTrades);
       const diary = JSON.stringify(mergedDiary);

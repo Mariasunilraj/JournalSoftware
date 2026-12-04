@@ -72,6 +72,7 @@ export async function pushDataToSyncServer(userId, data) {
       settings: pushData.settings || null,
       deletedTradeIds: pushData.deletedTradeIds || [],
       isFullReset: Boolean(pushData.isFullReset),
+      confirmFullReset: pushData.isFullReset ? pushData.confirmFullReset : undefined,
       baseUpdatedAt,
       updatedAt: Date.now(),
     };
@@ -114,7 +115,12 @@ export async function pushDataToSyncServer(userId, data) {
         if (merged.settings) saveUserSettings(session.id, merged.settings);
 
         const retryRes = await sendPush(
-          { ...merged, deletedTradeIds: data.deletedTradeIds || [], isFullReset: data.isFullReset },
+          {
+            ...merged,
+            deletedTradeIds: data.deletedTradeIds || [],
+            isFullReset: data.isFullReset,
+            confirmFullReset: data.confirmFullReset,
+          },
           conflictBody.serverData.updatedAt || 0
         );
 

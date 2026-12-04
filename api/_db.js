@@ -102,6 +102,20 @@ export async function ensureTables(sql) {
       );
     `;
 
+    // 7. Previous-version sync backup table for destructive sync recovery
+    await sql`
+      CREATE TABLE IF NOT EXISTS delta_sync_backups (
+        user_id TEXT PRIMARY KEY,
+        trades JSONB DEFAULT '[]'::jsonb,
+        diary JSONB DEFAULT '[]'::jsonb,
+        capital_logs JSONB DEFAULT '[]'::jsonb,
+        settings JSONB DEFAULT '{}'::jsonb,
+        updated_at BIGINT DEFAULT 0,
+        backed_up_at BIGINT DEFAULT 0,
+        reason TEXT DEFAULT ''
+      );
+    `;
+
     isInitialized = true;
   } catch (err) {
     console.error('ensureTables migration warning:', err);
