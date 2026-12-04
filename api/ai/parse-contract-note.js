@@ -13,7 +13,7 @@ export default async function handler(req, res) {
   }
 
   // 1. Require Authenticated Session (derive user identity and protect Gemini quota)
-  const sessionUser = getAuthenticatedUser(req);
+  const sessionUser = await getAuthenticatedUser(req);
   if (!sessionUser || !sessionUser.userId) {
     return res.status(401).json({ error: 'Authentication required. Please sign in to parse contract notes.' });
   }

@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   }
 
   // 1. Authenticate request & derive userId from signed session (cookie or token)
-  const sessionUser = getAuthenticatedUser(req);
+  const sessionUser = await getAuthenticatedUser(req);
   if (!sessionUser || !sessionUser.userId) {
     return res.status(401).json({ error: 'Authentication required. Valid session required for sync.' });
   }

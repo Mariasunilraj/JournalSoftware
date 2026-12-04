@@ -98,7 +98,7 @@ function localSyncPlugin() {
 
           // User Data Sync (Trades, Diary, Capital, Risk Settings)
           // 1. Authenticate request & derive userId from session token
-          const sessionUser = getAuthenticatedUser(req)
+          const sessionUser = await getAuthenticatedUser(req)
           if (!sessionUser || !sessionUser.userId) {
             res.statusCode = 401
             res.setHeader('Content-Type', 'application/json')

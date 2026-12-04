@@ -3,7 +3,7 @@ import {
   resetRateLimit,
   getClientIp,
   hashPassword,
-  createSignedSessionToken,
+  createServerSession,
   serializeSessionCookie,
 } from '../_auth.js';
 import { findUserByIdentifier, createUser } from '../_userStore.js';
@@ -92,8 +92,8 @@ export default async function handler(req, res) {
 
     resetRateLimit(`register_${clientIp}`);
 
-    // Create signed session token & httpOnly SameSite cookie
-    const token = createSignedSessionToken(newUser);
+    // Create revocable DB-backed session & httpOnly SameSite cookie
+    const token = await createServerSession(newUser);
     const isSecure = req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
     res.setHeader('Set-Cookie', serializeSessionCookie(token, isSecure));
 

@@ -1,5 +1,8 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getDatabase, ensureTables } from './_db.js';
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
 if (!SESSION_SECRET) throw new Error('SESSION_SECRET is not set');
@@ -64,17 +67,53 @@ export async function verifyPassword(plainPassword, hash) {
   return await bcrypt.compare(plainPassword, hash);
 }
 
+const LOCAL_SESSIONS_PATH =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NODE_ENV === 'production'
+    ? path.join('/tmp', 'server_sessions.json')
+    : path.resolve(process.cwd(), '.storage', 'server_sessions.json');
+
+let inMemorySessions = new Map();
+
+function readLocalSessions() {
+  try {
+    if (fs.existsSync(LOCAL_SESSIONS_PATH)) {
+      const data = JSON.parse(fs.readFileSync(LOCAL_SESSIONS_PATH, 'utf-8'));
+      if (Array.isArray(data)) {
+        const map = new Map();
+        for (const s of data) {
+          if (s && s.token) map.set(s.token, s);
+        }
+        inMemorySessions = map;
+      }
+    }
+  } catch (e) {}
+  return inMemorySessions;
+}
+
+function writeLocalSessions(map) {
+  inMemorySessions = map;
+  try {
+    const dir = path.dirname(LOCAL_SESSIONS_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(LOCAL_SESSIONS_PATH, JSON.stringify(Array.from(map.values()), null, 2), 'utf-8');
+  } catch (e) {}
+}
+
 /**
- * Creates a cryptographically signed session token (HMAC-SHA256)
+ * Creates a cryptographically signed session token (HMAC-SHA256) bound to a session ID
  */
-export function createSignedSessionToken(user) {
+export function createSignedSessionToken(user, sessionId = null) {
+  const sid = sessionId || crypto.randomBytes(24).toString('base64url');
+  const iat = Date.now();
+  const exp = iat + SESSION_MAX_AGE_SEC * 1000;
   const payload = {
+    sid,
     uid: user.id,
     u: user.username,
     e: user.email,
     n: user.name || '',
-    iat: Date.now(),
-    exp: Date.now() + SESSION_MAX_AGE_SEC * 1000,
+    iat,
+    exp,
   };
 
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -115,17 +154,100 @@ export function verifySignedSessionToken(token) {
     const json = Buffer.from(payloadB64, 'base64url').toString('utf-8');
     const payload = JSON.parse(json);
 
-    if (!payload || !payload.uid) return null;
+    if (!payload || !payload.uid || !payload.sid) return null;
     if (payload.exp && Date.now() > payload.exp) return null;
 
     return {
+      sessionId: payload.sid,
       userId: payload.uid,
       username: payload.u,
       email: payload.e,
       name: payload.n,
+      exp: payload.exp,
     };
   } catch (err) {
     return null;
+  }
+}
+
+/**
+ * Persists a new session record in delta_sessions (or local fallback) and returns signed cookie token
+ */
+export async function createServerSession(user) {
+  const sid = crypto.randomBytes(24).toString('base64url');
+  const now = Date.now();
+  const expiresAt = now + SESSION_MAX_AGE_SEC * 1000;
+
+  const sql = getDatabase();
+  if (sql) {
+    await ensureTables(sql);
+    await sql`
+      INSERT INTO delta_sessions (token, user_id, created_at, expires_at)
+      VALUES (${sid}, ${user.id}, ${now}, ${expiresAt});
+    `;
+  } else {
+    const map = readLocalSessions();
+    map.set(sid, { token: sid, user_id: user.id, created_at: now, expires_at: expiresAt });
+    writeLocalSessions(map);
+  }
+
+  return createSignedSessionToken(user, sid);
+}
+
+/**
+ * Checks whether a session ID is active (exists in delta_sessions and not expired)
+ */
+export async function isSessionActive(sessionId, userId) {
+  if (!sessionId || !userId) return false;
+  const now = Date.now();
+
+  const sql = getDatabase();
+  if (sql) {
+    await ensureTables(sql);
+    const rows = await sql`
+      SELECT token, user_id, expires_at
+      FROM delta_sessions
+      WHERE token = ${sessionId}
+      LIMIT 1;
+    `;
+    if (!rows || rows.length === 0) return false;
+
+    const row = rows[0];
+    if (row.user_id !== userId) return false;
+    if (Number(row.expires_at) > 0 && now > Number(row.expires_at)) {
+      await sql`DELETE FROM delta_sessions WHERE token = ${sessionId};`.catch(() => {});
+      return false;
+    }
+    return true;
+  }
+
+  const map = readLocalSessions();
+  const entry = map.get(sessionId);
+  if (!entry || entry.user_id !== userId) return false;
+  if (Number(entry.expires_at) > 0 && now > Number(entry.expires_at)) {
+    map.delete(sessionId);
+    writeLocalSessions(map);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Deletes a session record from delta_sessions (revokes token immediately)
+ */
+export async function revokeServerSession(sessionId) {
+  if (!sessionId) return;
+
+  const sql = getDatabase();
+  if (sql) {
+    await ensureTables(sql);
+    await sql`DELETE FROM delta_sessions WHERE token = ${sessionId};`;
+    return;
+  }
+
+  const map = readLocalSessions();
+  if (map.delete(sessionId)) {
+    writeLocalSessions(map);
   }
 }
 
@@ -171,13 +293,16 @@ export function clearSessionCookie() {
 }
 
 /**
- * Extract authenticated user strictly from httpOnly session cookie
+ * Extract authenticated user strictly from httpOnly session cookie and verify active delta_sessions row
  */
-export function getAuthenticatedUser(req) {
+export async function getAuthenticatedUser(req) {
   const cookies = parseCookies(req);
   if (cookies.delta_session) {
     const user = verifySignedSessionToken(cookies.delta_session);
-    if (user) return user;
+    if (user && user.sessionId) {
+      const active = await isSessionActive(user.sessionId, user.userId);
+      if (active) return user;
+    }
   }
 
   return null;
