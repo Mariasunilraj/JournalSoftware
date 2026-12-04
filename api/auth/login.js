@@ -20,7 +20,7 @@ export default async function handler(req, res) {
   const clientIp = getClientIp(req);
 
   // 1. Rate Limiting Check (10 attempts per 15 minutes)
-  const rateCheck = checkRateLimit(`login_${clientIp}`, 10, 15 * 60 * 1000);
+  const rateCheck = await checkRateLimit(`login_${clientIp}`, 10, 15 * 60 * 1000);
   if (!rateCheck.allowed) {
     return res.status(429).json({
       error: `Too many login attempts. Please try again in ${rateCheck.retryAfter} seconds.`,
@@ -66,7 +66,7 @@ export default async function handler(req, res) {
     }
 
     // Reset rate limit upon successful login
-    resetRateLimit(`login_${clientIp}`);
+    await resetRateLimit(`login_${clientIp}`);
 
     // Create revocable DB-backed session & httpOnly SameSite cookie
     const token = await createServerSession(user);

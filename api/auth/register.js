@@ -20,7 +20,7 @@ export default async function handler(req, res) {
   const clientIp = getClientIp(req);
 
   // 1. Rate Limiting Check (10 registration attempts per 15 minutes)
-  const rateCheck = checkRateLimit(`register_${clientIp}`, 10, 15 * 60 * 1000);
+  const rateCheck = await checkRateLimit(`register_${clientIp}`, 10, 15 * 60 * 1000);
   if (!rateCheck.allowed) {
     return res.status(429).json({
       error: `Too many registration attempts. Please try again in ${rateCheck.retryAfter} seconds.`,
@@ -90,7 +90,7 @@ export default async function handler(req, res) {
       passwordHash,
     });
 
-    resetRateLimit(`register_${clientIp}`);
+    await resetRateLimit(`register_${clientIp}`);
 
     // Create revocable DB-backed session & httpOnly SameSite cookie
     const token = await createServerSession(newUser);

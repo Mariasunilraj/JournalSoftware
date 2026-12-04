@@ -8,46 +8,92 @@ const SESSION_SECRET = process.env.SESSION_SECRET;
 if (!SESSION_SECRET) throw new Error('SESSION_SECRET is not set');
 const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60; // 30 days
 
-// In-memory rate limiter per IP address
+// In-memory rate limiter fallback for local dev when no database is configured
 const rateLimits = new Map();
 
-/**
- * Checks and increments rate limit for an IP address
- * @param {string} ip
- * @param {number} maxAttempts default 5
- * @param {number} windowMs default 15 minutes (900,000ms)
- */
-export function checkRateLimit(ip, maxAttempts = 5, windowMs = 15 * 60 * 1000) {
-  const safeIp = ip || 'unknown-client';
-  const now = Date.now();
-  const record = rateLimits.get(safeIp);
-
-  if (!record || now > record.resetAt) {
-    rateLimits.set(safeIp, { count: 1, resetAt: now + windowMs });
+function checkMemoryRateLimit(safeKey, maxAttempts, windowMs, now) {
+  const record = rateLimits.get(safeKey);
+  if (!record || now >= record.resetAt) {
+    rateLimits.set(safeKey, { count: 1, resetAt: now + windowMs });
     return { allowed: true };
   }
 
-  if (record.count >= maxAttempts) {
-    const retryAfter = Math.ceil((record.resetAt - now) / 1000);
+  record.count += 1;
+  if (record.count > maxAttempts) {
+    const retryAfter = Math.max(1, Math.ceil((record.resetAt - now) / 1000));
     return { allowed: false, retryAfter };
   }
 
-  record.count += 1;
   return { allowed: true };
 }
 
-export function resetRateLimit(ip) {
-  const safeIp = ip || 'unknown-client';
-  rateLimits.delete(safeIp);
+/**
+ * Checks and atomically increments rate limit for a key in Neon Postgres (with in-memory fallback for local dev)
+ * @param {string} key
+ * @param {number} maxAttempts default 5
+ * @param {number} windowMs default 15 minutes (900,000ms)
+ */
+export async function checkRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 1000) {
+  const safeKey = key || 'unknown-client';
+  const now = Date.now();
+
+  const sql = getDatabase();
+  if (sql) {
+    try {
+      await ensureTables(sql);
+      const rows = await sql`
+        INSERT INTO delta_rate_limits (key, count, reset_at)
+        VALUES (${safeKey}, 1, ${now + windowMs})
+        ON CONFLICT (key) DO UPDATE SET
+          count = CASE
+            WHEN delta_rate_limits.reset_at <= ${now} THEN 1
+            ELSE delta_rate_limits.count + 1
+          END,
+          reset_at = CASE
+            WHEN delta_rate_limits.reset_at <= ${now} THEN ${now + windowMs}
+            ELSE delta_rate_limits.reset_at
+          END
+        RETURNING count, reset_at;
+      `;
+      if (rows && rows.length > 0) {
+        const count = Number(rows[0].count || 0);
+        const resetAt = Number(rows[0].reset_at || now + windowMs);
+        if (count > maxAttempts) {
+          const retryAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
+          return { allowed: false, retryAfter };
+        }
+        return { allowed: true };
+      }
+    } catch (err) {
+      console.warn('Neon rate limit fallback notice:', err.message);
+    }
+  }
+
+  return checkMemoryRateLimit(safeKey, maxAttempts, windowMs, now);
+}
+
+export async function resetRateLimit(key) {
+  const safeKey = key || 'unknown-client';
+  rateLimits.delete(safeKey);
+
+  const sql = getDatabase();
+  if (sql) {
+    try {
+      await ensureTables(sql);
+      await sql`DELETE FROM delta_rate_limits WHERE key = ${safeKey};`;
+    } catch (err) {
+      console.warn('Neon rate limit reset notice:', err.message);
+    }
+  }
 }
 
 /**
- * Get client IP address from request headers
+ * Get client IP address from non-spoofable Vercel proxy headers
  */
 export function getClientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) {
-    return String(forwarded).split(',')[0].trim();
+  const vercelForwarded = req.headers['x-vercel-forwarded-for'];
+  if (vercelForwarded) {
+    return String(vercelForwarded).split(',')[0].trim();
   }
   return req.headers['x-real-ip'] || req.socket?.remoteAddress || '127.0.0.1';
 }

@@ -93,6 +93,15 @@ export async function ensureTables(sql) {
       );
     `;
 
+    // 6. Persistent rate-limiting table
+    await sql`
+      CREATE TABLE IF NOT EXISTS delta_rate_limits (
+        key TEXT PRIMARY KEY,
+        count INT DEFAULT 0,
+        reset_at BIGINT DEFAULT 0
+      );
+    `;
+
     isInitialized = true;
   } catch (err) {
     console.error('ensureTables migration warning:', err);
