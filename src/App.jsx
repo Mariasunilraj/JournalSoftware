@@ -507,15 +507,17 @@ export default function App() {
       setCapitalLogs(newCap);
       saveUserCapitalLogs(currentUser.id, newCap);
     }
+    let stampedSet = newSet;
     if (newSet) {
-      setSettings(newSet);
-      saveUserSettings(currentUser.id, newSet);
+      stampedSet = { ...newSet, updatedAt: Date.now() };
+      setSettings(stampedSet);
+      saveUserSettings(currentUser.id, stampedSet);
     }
     pushDataToSyncServer(currentUser.id, {
       trades: newTrades || trades,
       diary: newDiary || diary,
       capitalLogs: newCap || capitalLogs,
-      settings: newSet || settings,
+      settings: stampedSet || settings,
     });
   }, [currentUser, trades, diary, capitalLogs, settings]);
 

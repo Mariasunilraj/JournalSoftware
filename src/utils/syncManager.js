@@ -64,19 +64,19 @@ export async function pushDataToSyncServer(userId, data) {
   if (!session || !session.id) return false;
   if (userId && session.id !== userId) return false;
 
-  try {
-    const now = Date.now();
+  const sendPush = async (pushData, baseUpdatedAt) => {
     const payload = {
-      trades: data.trades || [],
-      diary: data.diary || [],
-      capitalLogs: data.capitalLogs || [],
-      settings: data.settings || null,
-      deletedTradeIds: data.deletedTradeIds || [],
-      isFullReset: Boolean(data.isFullReset),
-      updatedAt: now,
+      trades: pushData.trades || [],
+      diary: pushData.diary || [],
+      capitalLogs: pushData.capitalLogs || [],
+      settings: pushData.settings || null,
+      deletedTradeIds: pushData.deletedTradeIds || [],
+      isFullReset: Boolean(pushData.isFullReset),
+      baseUpdatedAt,
+      updatedAt: Date.now(),
     };
 
-    const res = await fetch('/api/sync', {
+    return await fetch('/api/sync', {
       method: 'POST',
       credentials: 'include',
       headers: {
@@ -84,10 +84,46 @@ export async function pushDataToSyncServer(userId, data) {
       },
       body: JSON.stringify(payload),
     });
+  };
+
+  try {
+    const lastSyncedAt = getLastSynced(session.id);
+    const res = await sendPush(data, lastSyncedAt);
 
     if (res.ok) {
-      setLastSynced(session.id, now);
+      const resData = await res.json().catch(() => ({}));
+      setLastSynced(session.id, resData.updatedAt || Date.now());
       return true;
+    }
+
+    if (res.status === 409) {
+      const conflictBody = await res.json().catch(() => ({}));
+      if (conflictBody && conflictBody.serverData) {
+        const lastModifiedAt = getLastLocalModified(session.id);
+        const merged = mergeDatasets(
+          data,
+          conflictBody.serverData,
+          lastSyncedAt,
+          lastModifiedAt,
+          data.deletedTradeIds || []
+        );
+
+        saveUserTrades(session.id, merged.trades);
+        saveUserDiary(session.id, merged.diary);
+        saveUserCapitalLogs(session.id, merged.capitalLogs);
+        if (merged.settings) saveUserSettings(session.id, merged.settings);
+
+        const retryRes = await sendPush(
+          { ...merged, deletedTradeIds: data.deletedTradeIds || [], isFullReset: data.isFullReset },
+          conflictBody.serverData.updatedAt || 0
+        );
+
+        if (retryRes.ok) {
+          const retryData = await retryRes.json().catch(() => ({}));
+          setLastSynced(session.id, retryData.updatedAt || Date.now());
+          return true;
+        }
+      }
     }
   } catch (err) {
     // Offline / detached network fallback: local storage remains 100% functional
@@ -118,6 +154,15 @@ export async function pullDataFromSyncServer(userId) {
   }
 }
 
+function mergeSettingsByUpdatedAt(localSettings, serverSettings) {
+  if (!serverSettings && !localSettings) return null;
+  if (!serverSettings) return localSettings;
+  if (!localSettings) return serverSettings;
+  const localTime = Number(localSettings.updatedAt || 0);
+  const serverTime = Number(serverSettings.updatedAt || 0);
+  return serverTime >= localTime ? serverSettings : localSettings;
+}
+
 /**
  * Intelligently merges server data with local device data without duplicates or zombie resurrects
  */
@@ -133,7 +178,7 @@ export function mergeDatasets(local, server, lastSyncedAt = 0, lastModifiedAt = 
       trades: cleanTrades,
       diary: server.diary || [],
       capitalLogs: server.capitalLogs || [],
-      settings: server.settings || local.settings,
+      settings: mergeSettingsByUpdatedAt(local.settings, server.settings),
     };
   }
 
@@ -203,7 +248,7 @@ export function mergeDatasets(local, server, lastSyncedAt = 0, lastModifiedAt = 
     (a, b) => new Date(b.date) - new Date(a.date)
   );
 
-  const mergedSettings = server.settings || local.settings;
+  const mergedSettings = mergeSettingsByUpdatedAt(local.settings, server.settings);
 
   return {
     trades: mergedTrades,

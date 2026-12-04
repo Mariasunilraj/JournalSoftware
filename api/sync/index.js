@@ -109,29 +109,118 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Invalid payload shape: updatedAt must be a numeric timestamp.' });
       }
 
+      if (body.baseUpdatedAt !== undefined && (typeof body.baseUpdatedAt !== 'number' || isNaN(body.baseUpdatedAt))) {
+        return res.status(400).json({ error: 'Invalid payload shape: baseUpdatedAt must be a numeric timestamp.' });
+      }
+
+      const existingRows = await sql`
+        SELECT trades, diary, capital_logs, settings, updated_at
+        FROM delta_sync_records
+        WHERE user_id = ${userId}
+        LIMIT 1;
+      `;
+      const existingRow = existingRows && existingRows.length > 0 ? existingRows[0] : null;
+      const existingUpdatedAt = existingRow ? Number(existingRow.updated_at || 0) : 0;
+
+      const isStaleUpdatedAt = body.updatedAt !== undefined && Number(body.updatedAt) < existingUpdatedAt;
+      const isStaleBase = body.baseUpdatedAt !== undefined && Number(body.baseUpdatedAt) < existingUpdatedAt;
+
+      if (existingRow && !body.isFullReset && (isStaleUpdatedAt || isStaleBase)) {
+        return res.status(409).json({
+          conflict: true,
+          error: 'Sync conflict: server has newer changes.',
+          serverData: {
+            trades: existingRow.trades || [],
+            diary: existingRow.diary || [],
+            capitalLogs: existingRow.capital_logs || [],
+            settings: existingRow.settings || null,
+            updatedAt: existingUpdatedAt,
+          },
+        });
+      }
+
       const deletedIds = Array.isArray(body.deletedTradeIds) ? body.deletedTradeIds : [];
       const deletedSet = new Set(deletedIds);
       const rawTrades = Array.isArray(body.trades) ? body.trades : [];
-      let cleanTrades = rawTrades.filter((t) => t && t.id && !deletedSet.has(t.id));
+      const incomingTrades = rawTrades.filter((t) => t && t.id && !deletedSet.has(t.id));
+      const incomingDiary = Array.isArray(body.diary) ? body.diary : [];
+      const incomingCapital = Array.isArray(body.capitalLogs) ? body.capitalLogs : [];
+      const incomingSettings = body.settings || null;
 
-      if (deletedIds.length > 0 && cleanTrades.length === 0 && !body.isFullReset) {
-        const existingRows = await sql`
-          SELECT trades FROM delta_sync_records WHERE user_id = ${userId} LIMIT 1;
-        `;
-        if (existingRows && existingRows.length > 0 && Array.isArray(existingRows[0].trades) && existingRows[0].trades.length > 0) {
-          cleanTrades = existingRows[0].trades.filter((t) => t && t.id && !deletedSet.has(t.id));
+      let mergedTrades = incomingTrades;
+      let mergedDiary = incomingDiary;
+      let mergedCapital = incomingCapital;
+      let mergedSettings = incomingSettings;
+
+      if (existingRow && !body.isFullReset) {
+        // Per-record updatedAt merge for trades (respecting deletedSet tombstones)
+        const tradeMap = new Map();
+        (Array.isArray(existingRow.trades) ? existingRow.trades : []).forEach((t) => {
+          if (t && t.id && !deletedSet.has(t.id)) {
+            tradeMap.set(t.id, t);
+          }
+        });
+        incomingTrades.forEach((t) => {
+          const prev = tradeMap.get(t.id);
+          if (!prev || Number(t.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+            tradeMap.set(t.id, t);
+          }
+        });
+        mergedTrades = Array.from(tradeMap.values());
+
+        // Per-record updatedAt merge for diary entries
+        const diaryMap = new Map();
+        (Array.isArray(existingRow.diary) ? existingRow.diary : []).forEach((d) => {
+          const key = d?.id || d?.date;
+          if (key) diaryMap.set(key, d);
+        });
+        incomingDiary.forEach((d) => {
+          const key = d?.id || d?.date;
+          if (!key) return;
+          const prev = diaryMap.get(key);
+          if (!prev || Number(d.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+            diaryMap.set(key, d);
+          }
+        });
+        mergedDiary = Array.from(diaryMap.values());
+
+        // Per-record updatedAt merge for capital logs
+        const capMap = new Map();
+        (Array.isArray(existingRow.capital_logs) ? existingRow.capital_logs : []).forEach((c) => {
+          if (c && c.id) capMap.set(c.id, c);
+        });
+        incomingCapital.forEach((c) => {
+          if (!c || !c.id) return;
+          const prev = capMap.get(c.id);
+          if (!prev || Number(c.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+            capMap.set(c.id, c);
+          }
+        });
+        mergedCapital = Array.from(capMap.values());
+
+        // Settings merge by its own updatedAt
+        const existingSettings = existingRow.settings || null;
+        if (existingSettings && incomingSettings) {
+          mergedSettings =
+            Number(incomingSettings.updatedAt || 0) >= Number(existingSettings.updatedAt || 0)
+              ? incomingSettings
+              : existingSettings;
+        } else {
+          mergedSettings = incomingSettings || existingSettings;
         }
       }
 
-      const trades = JSON.stringify(cleanTrades);
-      const diary = JSON.stringify(body.diary || []);
-      const capitalLogs = JSON.stringify(body.capitalLogs || []);
-      const settings = JSON.stringify(body.settings || null);
-      const updatedAt = Number(body.updatedAt || Date.now());
+      // Authoritative server clock timestamp
+      const serverUpdatedAt = Math.max(Date.now(), existingUpdatedAt + 1);
+
+      const trades = JSON.stringify(mergedTrades);
+      const diary = JSON.stringify(mergedDiary);
+      const capitalLogs = JSON.stringify(mergedCapital);
+      const settings = JSON.stringify(mergedSettings);
 
       await sql`
         INSERT INTO delta_sync_records (user_id, trades, diary, capital_logs, settings, updated_at)
-        VALUES (${userId}, ${trades}::jsonb, ${diary}::jsonb, ${capitalLogs}::jsonb, ${settings}::jsonb, ${updatedAt})
+        VALUES (${userId}, ${trades}::jsonb, ${diary}::jsonb, ${capitalLogs}::jsonb, ${settings}::jsonb, ${serverUpdatedAt})
         ON CONFLICT (user_id)
         DO UPDATE SET
           trades = EXCLUDED.trades,
@@ -141,7 +230,14 @@ export default async function handler(req, res) {
           updated_at = EXCLUDED.updated_at;
       `;
 
-      return res.status(200).json({ success: true, updatedAt });
+      return res.status(200).json({
+        success: true,
+        updatedAt: serverUpdatedAt,
+        trades: mergedTrades,
+        diary: mergedDiary,
+        capitalLogs: mergedCapital,
+        settings: mergedSettings,
+      });
     }
 
     return res.status(405).json({ error: 'Method not allowed' });
