@@ -1,7 +1,7 @@
 import { getDatabase, ensureTables } from '../_db.js';
 import { getAuthenticatedUser } from '../_auth.js';
 
-const MAX_PAYLOAD_BYTES = 10 * 1024 * 1024; // 10MB payload cap
+const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4MB payload cap (below Vercel 4.5MB body cap)
 const MAX_TRADES = 50000;
 const MAX_DIARY_ENTRIES = 10000;
 const MAX_CAPITAL_LOGS = 5000;
@@ -22,7 +22,7 @@ export default async function handler(req, res) {
   // 2. Validate request payload size
   const contentLength = parseInt(req.headers['content-length'] || '0', 10);
   if (contentLength > MAX_PAYLOAD_BYTES) {
-    return res.status(413).json({ error: 'Payload too large. Maximum sync payload size is 10MB.' });
+    return res.status(413).json({ error: 'Payload too large. Maximum sync payload size is 4 MB.' });
   }
 
   const sql = getDatabase();

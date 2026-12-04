@@ -1,7 +1,7 @@
 import { getAuthenticatedUser } from '../_auth.js';
 import { matchFillsToTrades, enrichMatchedTrades } from '../_charges.js';
 
-const MAX_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15MB limit
+const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4MB limit (below Vercel 4.5MB body cap)
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -21,7 +21,7 @@ export default async function handler(req, res) {
   // 2. Cap Request Size
   const contentLength = parseInt(req.headers['content-length'] || '0', 10);
   if (contentLength > MAX_PAYLOAD_BYTES) {
-    return res.status(413).json({ error: 'Payload too large. Maximum file upload size is 15MB.' });
+    return res.status(413).json({ error: 'Payload too large. Maximum file upload size is 4 MB (max 4 MB PDF).' });
   }
 
   try {

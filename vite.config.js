@@ -110,12 +110,12 @@ function localSyncPlugin() {
           const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, '_')
           const userFile = path.join(dataDir, `user_${safeUserId}.json`)
 
-          // 2. Validate payload size
+          // 2. Validate payload size (4MB cap matching Vercel serverless limit)
           const contentLength = parseInt(req.headers['content-length'] || '0', 10)
-          if (contentLength > 10 * 1024 * 1024) {
+          if (contentLength > 4 * 1024 * 1024) {
             res.statusCode = 413
             res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ error: 'Payload too large. Maximum size is 10MB.' }))
+            res.end(JSON.stringify({ error: 'Payload too large. Maximum size is 4 MB.' }))
             return
           }
 

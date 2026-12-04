@@ -146,6 +146,13 @@ export default function ContractNoteModal({
         setError(`Failed to read Excel file: ${err.message}`);
       }
     } else if (isPdf) {
+      if (selectedFile.size > 4 * 1024 * 1024) {
+        setFile(null);
+        setFileBase64(null);
+        setStatus('idle');
+        setError('PDF file is too large (max 4 MB PDF). Please upload a smaller PDF or use Excel/CSV export.');
+        return;
+      }
       setFileType('pdf');
       const reader = new FileReader();
       reader.onload = () => {
@@ -254,11 +261,18 @@ export default function ContractNoteModal({
         };
       }
 
+      const serializedPayload = JSON.stringify(payload);
+      if (serializedPayload.length > 4 * 1024 * 1024) {
+        setError('Encoded file exceeds the 4 MB request limit (max 4 MB PDF). Please upload a smaller PDF or use Excel/CSV export.');
+        setStatus('idle');
+        return;
+      }
+
       const res = await fetch('/api/ai/parse-contract-note', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: serializedPayload,
       });
 
       const data = await res.json();
@@ -496,7 +510,7 @@ export default function ContractNoteModal({
                     CSV (.csv)
                   </span>
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 border border-neutral-700">
-                    PDF (.pdf)
+                    PDF (.pdf, max 4 MB PDF)
                   </span>
                 </div>
               </div>
