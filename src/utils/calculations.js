@@ -4,7 +4,14 @@
 
 export function calculateTradePnL(trade) {
   const entryPrice = parseFloat(trade.entryPrice) || 0;
-  const exitPrice = parseFloat(trade.exitPrice) || 0;
+  const rawExit = trade.exitPrice;
+  const hasExitPrice =
+    rawExit !== '' &&
+    rawExit !== null &&
+    rawExit !== undefined &&
+    !Number.isNaN(parseFloat(rawExit));
+  const exitPrice = hasExitPrice ? parseFloat(rawExit) : 0;
+  const isClosed = trade.status !== 'Open';
   const lots = parseInt(trade.lots, 10) || 1;
   const lotSize = parseInt(trade.lotSize, 10) || 1;
   
@@ -13,8 +20,9 @@ export function calculateTradePnL(trade) {
     ? (parseInt(trade.quantity, 10) || (lots * lotSize))
     : (lots * lotSize);
 
+  const hasValidExit = isClosed && hasExitPrice && exitPrice >= 0;
   let grossPnL = 0;
-  if (entryPrice > 0 && exitPrice > 0 && quantity > 0) {
+  if (entryPrice > 0 && hasValidExit && quantity > 0) {
     if (trade.direction === 'Long') {
       grossPnL = (exitPrice - entryPrice) * quantity;
     } else {
@@ -24,7 +32,7 @@ export function calculateTradePnL(trade) {
   }
 
   const charges = parseFloat(trade.charges) || 0;
-  const netPnL = (entryPrice > 0 && exitPrice > 0 && quantity > 0)
+  const netPnL = (entryPrice > 0 && hasValidExit && quantity > 0)
     ? grossPnL - charges
     : (grossPnL !== 0 ? grossPnL - charges : 0);
 

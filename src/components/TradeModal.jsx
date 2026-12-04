@@ -199,7 +199,11 @@ export default function TradeModal({
 
   // Compute actual R-Multiple
   const actualRMultiple = React.useMemo(() => {
-    if (!formData.stopLoss || !formData.entryPrice || !formData.exitPrice) return null;
+    const hasExit =
+      formData.exitPrice !== '' &&
+      formData.exitPrice !== null &&
+      formData.exitPrice !== undefined;
+    if (!formData.stopLoss || !formData.entryPrice || !hasExit) return null;
     const riskPerUnit = Math.abs(Number(formData.entryPrice) - Number(formData.stopLoss));
     if (riskPerUnit <= 0) return null;
     const gainPerUnit = formData.direction === 'Short'

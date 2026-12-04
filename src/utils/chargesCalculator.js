@@ -64,11 +64,21 @@ export function calculateIndianCharges({
   }
 
   const exchangeConfig = rates[effectiveExchange] || rates.NSE || DEFAULT_EXCHANGE_RATES.NSE;
+  const hasEntry =
+    entryPrice !== '' &&
+    entryPrice !== null &&
+    entryPrice !== undefined &&
+    !Number.isNaN(Number(entryPrice));
+  const hasExit =
+    exitPrice !== '' &&
+    exitPrice !== null &&
+    exitPrice !== undefined &&
+    !Number.isNaN(Number(exitPrice));
   const buyPrice = direction === 'Long' ? Number(entryPrice) : Number(exitPrice);
   const sellPrice = direction === 'Long' ? Number(exitPrice) : Number(entryPrice);
   const qty = Number(quantity);
 
-  if (qty <= 0 || buyPrice <= 0 || sellPrice <= 0) {
+  if (!hasEntry || !hasExit || qty <= 0 || buyPrice < 0 || sellPrice < 0 || (buyPrice === 0 && sellPrice === 0)) {
     return {
       brokerage: 0,
       stt: 0,

@@ -155,7 +155,12 @@ export default function TradeLog({
 
   // Duplicate trade detection warning
   const duplicateWarning = useMemo(() => {
-    if (!quickForm.symbol || !quickForm.date || !quickForm.entryPrice || !quickForm.exitPrice || !quickForm.quantity) {
+    const hasExit =
+      quickForm.exitPrice !== '' &&
+      quickForm.exitPrice !== null &&
+      quickForm.exitPrice !== undefined &&
+      !Number.isNaN(parseFloat(quickForm.exitPrice));
+    if (!quickForm.symbol || !quickForm.date || !quickForm.entryPrice || !hasExit || !quickForm.quantity) {
       return null;
     }
     const entry = parseFloat(quickForm.entryPrice);
@@ -242,12 +247,24 @@ export default function TradeLog({
         }
       }
 
-      const entry = parseFloat(field === 'entryPrice' ? val : prev.entryPrice) || 0;
-      const exit = parseFloat(field === 'exitPrice' ? val : prev.exitPrice) || 0;
+      const rawEntry = field === 'entryPrice' ? val : prev.entryPrice;
+      const rawExit = field === 'exitPrice' ? val : prev.exitPrice;
+      const hasEntry =
+        rawEntry !== '' &&
+        rawEntry !== null &&
+        rawEntry !== undefined &&
+        !Number.isNaN(parseFloat(rawEntry));
+      const hasExit =
+        rawExit !== '' &&
+        rawExit !== null &&
+        rawExit !== undefined &&
+        !Number.isNaN(parseFloat(rawExit));
+      const entry = hasEntry ? parseFloat(rawEntry) : 0;
+      const exit = hasExit ? parseFloat(rawExit) : 0;
       const qty = parseFloat(field === 'quantity' ? val : updated.quantity) || 0;
       let chgs = parseFloat(field === 'charges' ? val : prev.charges) || 0;
 
-      if (entry > 0 && exit > 0 && qty > 0) {
+      if (hasEntry && hasExit && entry > 0 && exit >= 0 && qty > 0) {
         const isShort = updated.direction === 'Short' || updated.optionAction === 'Sell';
         const gross = isShort ? (entry - exit) * qty : (exit - entry) * qty;
 
@@ -295,11 +312,21 @@ export default function TradeLog({
       return;
     }
 
-    const entry = parseFloat(quickForm.entryPrice) || 0;
-    const exit = parseFloat(quickForm.exitPrice) || 0;
+    const hasEntry =
+      quickForm.entryPrice !== '' &&
+      quickForm.entryPrice !== null &&
+      quickForm.entryPrice !== undefined &&
+      !Number.isNaN(parseFloat(quickForm.entryPrice));
+    const hasExit =
+      quickForm.exitPrice !== '' &&
+      quickForm.exitPrice !== null &&
+      quickForm.exitPrice !== undefined &&
+      !Number.isNaN(parseFloat(quickForm.exitPrice));
+    const entry = hasEntry ? parseFloat(quickForm.entryPrice) : 0;
+    const exit = hasExit ? parseFloat(quickForm.exitPrice) : 0;
     let charges = parseFloat(quickForm.charges) || 0;
 
-    if ((charges === 0 || !userEditedCharges) && entry > 0 && exit > 0 && qty > 0) {
+    if ((charges === 0 || !userEditedCharges) && hasEntry && hasExit && entry > 0 && exit >= 0 && qty > 0) {
       const breakdown = calculateIndianCharges({
         segment: quickForm.segment || 'Options',
         direction: quickForm.direction || 'Long',
@@ -314,7 +341,12 @@ export default function TradeLog({
     }
 
     const isShort = quickForm.direction === 'Short' || quickForm.optionAction === 'Sell';
-    const computedGross = isShort ? (entry - exit) * qty : (exit - entry) * qty;
+    const computedGross =
+      hasEntry && hasExit && entry > 0 && exit >= 0
+        ? isShort
+          ? (entry - exit) * qty
+          : (exit - entry) * qty
+        : 0;
     const gross = parseFloat(quickForm.grossProfit) || Number(computedGross.toFixed(2));
     const net = Number((gross - charges).toFixed(2));
     const isCall = quickForm.tradeType === 'Call';
