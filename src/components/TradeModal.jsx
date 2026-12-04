@@ -151,11 +151,14 @@ export default function TradeModal({
 
   // Auto calculate charges & PnL whenever prices, lots, or segment change
   useEffect(() => {
-    const lots = parseInt(formData.lots, 10) || 1;
-    const lotSize = parseInt(formData.lotSize, 10) || 1;
-    const totalQty = formData.segment.startsWith('Equity')
-      ? parseInt(formData.quantity, 10) || 0
-      : lots * lotSize;
+    const parsedLots = parseInt(formData.lots, 10);
+    const parsedLotSize = parseInt(formData.lotSize, 10);
+    const isDerivative = !formData.segment.startsWith('Equity');
+    const hasValidLots = Number.isFinite(parsedLots) && parsedLots > 0;
+    const hasValidLotSize = Number.isFinite(parsedLotSize) && parsedLotSize > 0;
+    const totalQty = isDerivative
+      ? (hasValidLots && hasValidLotSize ? parsedLots * parsedLotSize : 0)
+      : (parseInt(formData.quantity, 10) || 0);
 
     let computedCharges = parseFloat(formData.charges) || 0;
 
@@ -216,6 +219,11 @@ export default function TradeModal({
     e.preventDefault();
     if (!formData.symbol || !formData.date) {
       alert('Please fill symbol and trade date.');
+      return;
+    }
+
+    if (!livePnL.isValidLotSize) {
+      alert(livePnL.validationError || 'Lot size is required and must be greater than zero for derivative trades.');
       return;
     }
 
@@ -571,8 +579,15 @@ export default function TradeModal({
                       min="1"
                       value={formData.lotSize}
                       onChange={(e) => setFormData({ ...formData, lotSize: e.target.value })}
-                      className="w-full min-h-[44px] bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-neutral-100"
+                      className={`w-full min-h-[44px] bg-neutral-900 border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-neutral-100 ${
+                        !livePnL.isValidLotSize ? 'border-rose-500/80' : 'border-neutral-800'
+                      }`}
                     />
+                    {!livePnL.isValidLotSize && (
+                      <p className="text-[10px] text-rose-400 mt-1 font-medium">
+                        Lot size required (&gt; 0)
+                      </p>
+                    )}
                   </div>
 
                   <div>

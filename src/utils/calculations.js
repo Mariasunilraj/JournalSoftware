@@ -12,17 +12,23 @@ export function calculateTradePnL(trade) {
     !Number.isNaN(parseFloat(rawExit));
   const exitPrice = hasExitPrice ? parseFloat(rawExit) : 0;
   const isClosed = trade.status !== 'Open';
-  const lots = parseInt(trade.lots, 10) || 1;
-  const lotSize = parseInt(trade.lotSize, 10) || 1;
-  
-  // Total units: for derivatives it is lots * lotSize; for cash it can be direct quantity
-  const quantity = trade.segment === 'Equity Delivery' || trade.segment === 'Equity Intraday'
-    ? (parseInt(trade.quantity, 10) || (lots * lotSize))
-    : (lots * lotSize);
+  const isEquity =
+    trade.segment === 'Equity Delivery' || trade.segment === 'Equity Intraday';
+
+  const parsedLots = parseInt(trade.lots, 10);
+  const parsedLotSize = parseInt(trade.lotSize, 10);
+  const hasValidLots = Number.isFinite(parsedLots) && parsedLots > 0;
+  const hasValidLotSize = Number.isFinite(parsedLotSize) && parsedLotSize > 0;
+  const lotSizeMissing = !isEquity && !hasValidLotSize;
+
+  // Total units: for derivatives lot size must be valid (> 0); for cash equity it can be direct quantity
+  const quantity = isEquity
+    ? (parseInt(trade.quantity, 10) || (hasValidLots && hasValidLotSize ? parsedLots * parsedLotSize : 0))
+    : (hasValidLots && hasValidLotSize ? parsedLots * parsedLotSize : 0);
 
   const hasValidExit = isClosed && hasExitPrice && exitPrice >= 0;
   let grossPnL = 0;
-  if (entryPrice > 0 && hasValidExit && quantity > 0) {
+  if (!lotSizeMissing && entryPrice > 0 && hasValidExit && quantity > 0) {
     if (trade.direction === 'Long') {
       grossPnL = (exitPrice - entryPrice) * quantity;
     } else {
@@ -32,7 +38,7 @@ export function calculateTradePnL(trade) {
   }
 
   const charges = parseFloat(trade.charges) || 0;
-  const netPnL = (entryPrice > 0 && hasValidExit && quantity > 0)
+  const netPnL = (!lotSizeMissing && entryPrice > 0 && hasValidExit && quantity > 0)
     ? grossPnL - charges
     : (grossPnL !== 0 ? grossPnL - charges : 0);
 
@@ -73,6 +79,8 @@ export function calculateTradePnL(trade) {
     plannedReward: Number(plannedReward.toFixed(2)),
     riskRewardRatio,
     returnOnMargin: marginUsed > 0 ? Number(((netPnL / marginUsed) * 100).toFixed(2)) : null,
+    isValidLotSize: !lotSizeMissing,
+    validationError: lotSizeMissing ? 'Lot size is missing or must be greater than 0.' : null,
   };
 }
 

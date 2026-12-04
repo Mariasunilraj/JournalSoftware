@@ -191,7 +191,7 @@ export default function DataManagementView({
         entryPrice: entry,
         exitPrice: exit,
         quantity: qty,
-        brokeragePerOrder: Number(settings?.defaultBrokeragePerOrder) || 20,
+        brokeragePerOrder: settings?.defaultBrokeragePerOrder ?? 20,
         symbol: t.symbol || '',
         exchange: t.exchange || 'NSE',
         exchangeRates: settings?.exchangeRates || DEFAULT_EXCHANGE_RATES,

@@ -650,7 +650,7 @@ export default function App() {
             handleRequestDeleteTrade(trade);
           }}
           initialTrade={editingTrade}
-          defaultBrokerage={settings?.defaultBrokeragePerOrder || 20}
+          defaultBrokerage={settings?.defaultBrokeragePerOrder ?? 20}
           settings={settings}
         />
       )}

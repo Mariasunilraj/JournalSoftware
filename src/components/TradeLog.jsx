@@ -230,10 +230,12 @@ export default function TradeLog({
       }
 
       if (field === 'lotSize') {
-        const lSize = parseFloat(val) || 1;
+        const lSize = parseFloat(val);
         const lts = parseFloat(prev.lots) || 0;
-        if (lts > 0) {
+        if (Number.isFinite(lSize) && lSize > 0 && lts > 0) {
           updated.quantity = lts * lSize;
+        } else {
+          updated.quantity = '';
         }
       }
 
@@ -303,6 +305,12 @@ export default function TradeLog({
     e.preventDefault();
     if (!quickForm.symbol || !quickForm.date) {
       alert('Please enter instrument symbol and date.');
+      return;
+    }
+
+    const parsedLotSize = parseFloat(quickForm.lotSize);
+    if (!Number.isFinite(parsedLotSize) || parsedLotSize <= 0) {
+      alert('Lot size is required and must be greater than 0.');
       return;
     }
 
@@ -1068,7 +1076,8 @@ export default function TradeLog({
                   const tradeType = getTradeType(trade);
                   const isCall = tradeType === 'Call';
                   const isSelected = selectedTradeIds.includes(trade.id);
-                  const lotCount = trade.lots || Math.round(Number(trade.quantity) / (trade.lotSize || 25)) || 1;
+                  const parsedLotSize = Number(trade.lotSize);
+                  const lotCount = trade.lots || (parsedLotSize > 0 ? Math.round(Number(trade.quantity) / parsedLotSize) : null);
 
                   return (
                     <div
@@ -1154,9 +1163,15 @@ export default function TradeLog({
                           </div>
                           <div className="text-[11px] sm:text-xs font-bold text-white truncate leading-none">
                             {trade.quantity}{' '}
-                            <span className="text-neutral-400 font-normal text-[10px]">
-                              ({lotCount}L)
-                            </span>
+                            {lotCount ? (
+                              <span className="text-neutral-400 font-normal text-[10px]">
+                                ({lotCount}L)
+                              </span>
+                            ) : (
+                              <span className="text-amber-400 font-normal text-[10px]">
+                                (No Lot Size)
+                              </span>
+                            )}
                           </div>
                         </div>
 

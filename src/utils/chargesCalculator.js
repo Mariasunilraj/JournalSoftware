@@ -45,7 +45,7 @@ export function calculateIndianCharges({
   entryPrice = 0,
   exitPrice = 0,
   quantity = 0,
-  brokeragePerOrder = 20,
+  brokeragePerOrder = undefined,
   exchange = 'NSE',
   symbol = '',
   exchangeRates = null,
@@ -54,7 +54,9 @@ export function calculateIndianCharges({
   tradeDate = null,
 }) {
   const rates = exchangeRates || ratesAlias || DEFAULT_EXCHANGE_RATES;
-  const effectiveBrokerage = Number(brokeragePerOrder) || Number(rates?.brokeragePerOrder) || 20;
+  const rawBrokerage = brokeragePerOrder ?? rates?.brokeragePerOrder ?? 20;
+  const parsedBrokerage = rawBrokerage === '' ? 20 : Number(rawBrokerage);
+  const effectiveBrokerage = Number.isFinite(parsedBrokerage) ? Math.max(0, parsedBrokerage) : 20;
 
   // Detect exchange from symbol or underlying if not explicitly BSE
   let effectiveExchange = (exchange || 'NSE').toUpperCase();
