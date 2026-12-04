@@ -27,20 +27,17 @@ export function calculateTradePnL(trade) {
     : (hasValidLots && hasValidLotSize ? parsedLots * parsedLotSize : 0);
 
   const hasValidExit = isClosed && hasExitPrice && exitPrice >= 0;
+  const isCalculable = !lotSizeMissing && entryPrice > 0 && hasValidExit && quantity > 0;
   let grossPnL = 0;
-  if (!lotSizeMissing && entryPrice > 0 && hasValidExit && quantity > 0) {
-    if (trade.direction === 'Long') {
-      grossPnL = (exitPrice - entryPrice) * quantity;
-    } else {
-      // Short trade
-      grossPnL = (entryPrice - exitPrice) * quantity;
-    }
+  if (isCalculable) {
+    grossPnL =
+      trade.direction === 'Long'
+        ? (exitPrice - entryPrice) * quantity
+        : (entryPrice - exitPrice) * quantity;
   }
 
   const charges = parseFloat(trade.charges) || 0;
-  const netPnL = (!lotSizeMissing && entryPrice > 0 && hasValidExit && quantity > 0)
-    ? grossPnL - charges
-    : (grossPnL !== 0 ? grossPnL - charges : 0);
+  const netPnL = isCalculable ? grossPnL - charges : 0;
 
   // Capital/Outlay basis for ROI
   const totalCost = entryPrice * quantity;
