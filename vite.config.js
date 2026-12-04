@@ -2,11 +2,6 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import fs from 'node:fs'
 import path from 'node:path'
-import loginHandler from './api/auth/login.js'
-import registerHandler from './api/auth/register.js'
-import logoutHandler from './api/auth/logout.js'
-import meHandler from './api/auth/me.js'
-import { getAuthenticatedUser } from './api/_auth.js'
 
 // Adapter to run Vercel serverless function handlers in Connect/Vite dev middleware
 function adaptVercelHandler(handler) {
@@ -50,7 +45,20 @@ function localSyncPlugin() {
 
   return {
     name: 'local-sync-plugin',
-    configureServer(server) {
+    async configureServer(server) {
+      const [
+        { default: loginHandler },
+        { default: registerHandler },
+        { default: logoutHandler },
+        { default: meHandler },
+        { getAuthenticatedUser },
+      ] = await Promise.all([
+        import('./api/auth/login.js'),
+        import('./api/auth/register.js'),
+        import('./api/auth/logout.js'),
+        import('./api/auth/me.js'),
+        import('./api/_auth.js'),
+      ])
       server.middlewares.use(async (req, res, next) => {
         const url = req.url ? req.url.split('?')[0] : ''
 

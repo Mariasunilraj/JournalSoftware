@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 
-const SESSION_SECRET = process.env.SESSION_SECRET || 'delta_journal_session_hmac_secret_2026_change_in_production';
+const SESSION_SECRET = process.env.SESSION_SECRET;
+if (!SESSION_SECRET) throw new Error('SESSION_SECRET is not set');
 const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60; // 30 days
 
 // In-memory rate limiter per IP address
