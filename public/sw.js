@@ -1,5 +1,5 @@
 // Delta Journal Service Worker - Enables PWA App Installation on Phone & Laptop
-const CACHE_NAME = 'delta-journal-v4';
+const CACHE_NAME = 'delta-journal-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -32,6 +32,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/')) return;
+
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
