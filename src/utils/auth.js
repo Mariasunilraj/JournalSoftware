@@ -53,7 +53,7 @@ export function getActiveSession() {
  */
 export async function login(identifier, password) {
   const cleanId = (identifier || '').trim().toLowerCase();
-  const cleanPass = (password || '').trim();
+  const cleanPass = typeof password === 'string' ? password : '';
 
   if (!cleanId || !cleanPass) {
     return { success: false, error: 'Please enter both username/email and password.' };
@@ -112,7 +112,7 @@ export async function register({ username, email, name, password }) {
   const cleanUser = (username || '').trim().toLowerCase();
   const cleanEmail = (email || cleanUser).trim().toLowerCase();
   const cleanName = (name || '').trim() || cleanUser.split('@')[0] || 'Trader';
-  const cleanPass = (password || '').trim();
+  const cleanPass = typeof password === 'string' ? password : '';
 
   if (!cleanUser || cleanUser.length < 3) {
     return { success: false, error: 'Username must be at least 3 characters long.' };

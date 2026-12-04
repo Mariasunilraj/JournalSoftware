@@ -49,7 +49,7 @@ export default async function handler(req, res) {
     const rawUsername = (body.username || '').trim().toLowerCase();
     const rawEmail = (body.email || rawUsername).trim().toLowerCase();
     const rawName = (body.name || '').trim() || rawUsername.split('@')[0] || 'Trader';
-    const password = (body.password || '').trim();
+    const password = typeof body.password === 'string' ? body.password : '';
 
     if (!rawUsername || rawUsername.length < 3) {
       return res.status(400).json({ error: 'Username must be at least 3 characters long.' });
@@ -102,7 +102,7 @@ export default async function handler(req, res) {
 
     console.error('Server Registration Error:', error);
     return res.status(500).json({
-      error: error.message || 'An unexpected server error occurred during registration.',
+      error: 'An unexpected server error occurred during registration.',
     });
   }
 }

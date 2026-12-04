@@ -47,7 +47,7 @@ export default async function handler(req, res) {
     }
 
     const identifier = (body.identifier || body.username || body.email || '').trim();
-    const password = (body.password || '').trim();
+    const password = typeof body.password === 'string' ? body.password : '';
 
     if (!identifier || !password) {
       return res.status(400).json({ error: 'Please enter both username/email and password.' });
@@ -85,7 +85,7 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('Server Login Error:', error);
     return res.status(500).json({
-      error: error.message || 'An unexpected server error occurred during login.',
+      error: 'An unexpected server error occurred during login.',
     });
   }
 }
