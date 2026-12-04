@@ -163,19 +163,26 @@ export default function TradeModal({
     let computedCharges = parseFloat(formData.charges) || 0;
 
     if (formData.autoCalculateCharges) {
-      const breakdown = calculateIndianCharges({
-        segment: formData.segment,
-        direction: formData.direction,
-        optionAction: formData.optionAction,
-        entryPrice: formData.entryPrice,
-        exitPrice: formData.exitPrice,
-        quantity: totalQty,
-        brokeragePerOrder: defaultBrokerage,
-        exchange: formData.exchange,
-        rates: settings?.exchangeRates,
-      });
-      setChargeBreakdown(breakdown);
-      computedCharges = breakdown.totalCharges;
+      try {
+        const breakdown = calculateIndianCharges({
+          segment: formData.segment,
+          direction: formData.direction,
+          optionAction: formData.optionAction,
+          entryPrice: formData.entryPrice,
+          exitPrice: formData.exitPrice,
+          quantity: totalQty,
+          brokeragePerOrder: defaultBrokerage,
+          exchange: formData.exchange,
+          rates: settings?.exchangeRates,
+          date: formData.date,
+        });
+        setChargeBreakdown(breakdown);
+        computedCharges = breakdown.totalCharges;
+      } catch (err) {
+        console.warn('Charges calculation warning:', err.message);
+        setChargeBreakdown(null);
+        computedCharges = 0;
+      }
     }
 
     setFormData((prev) => ({
@@ -192,6 +199,7 @@ export default function TradeModal({
     formData.direction,
     formData.optionAction,
     formData.exchange,
+    formData.date,
     formData.autoCalculateCharges,
     defaultBrokerage,
     settings?.exchangeRates,

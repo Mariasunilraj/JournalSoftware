@@ -1,35 +1,50 @@
 import { DEFAULT_EXCHANGE_RATES, HISTORICAL_STT_SCHEDULE } from './constants.js';
 
+const SORTED_STT_SCHEDULE = [...HISTORICAL_STT_SCHEDULE].sort((a, b) =>
+  b.effectiveDate.localeCompare(a.effectiveDate)
+);
+
 /**
- * Resolves date-effective statutory STT rate for futures
- * Effective 1 April 2026: 0.05%
- * Prior to 1 April 2026: 0.02%
+ * Resolves date-effective statutory STT rate from HISTORICAL_STT_SCHEDULE.
+ * Honors custom user-configured rates that differ from historical schedule presets.
  */
-export function getEffectiveFuturesSttRate(tradeDate, configuredRate = null) {
-  // If user explicitly configured a custom rate other than default presets (0.02 or 0.05), honor it
+export function getEffectiveSttRate(rateKey, tradeDate, configuredRate = null) {
+  const presetValues = SORTED_STT_SCHEDULE.map((entry) => entry[rateKey]).filter(
+    (v) => typeof v === 'number'
+  );
+
   if (
     configuredRate !== null &&
     configuredRate !== undefined &&
-    configuredRate !== 0.02 &&
-    configuredRate !== 0.05
+    configuredRate !== '' &&
+    !presetValues.includes(Number(configuredRate))
   ) {
     return Number(configuredRate);
   }
 
+  let effectiveIso = new Date().toISOString().slice(0, 10);
   if (tradeDate) {
     try {
       const d = new Date(tradeDate);
       if (!isNaN(d.getTime())) {
-        const iso = d.toISOString().slice(0, 10);
-        if (iso < '2026-04-01') {
-          return 0.02; // Historical rate prior to 1 April 2026
-        }
+        effectiveIso = d.toISOString().slice(0, 10);
       }
     } catch (e) {}
   }
 
-  // Statutory rate effective 1 April 2026 onwards
-  return typeof configuredRate === 'number' && configuredRate > 0 ? configuredRate : 0.05;
+  const matchedEntry =
+    SORTED_STT_SCHEDULE.find((entry) => entry.effectiveDate <= effectiveIso) ||
+    SORTED_STT_SCHEDULE[SORTED_STT_SCHEDULE.length - 1];
+
+  return matchedEntry[rateKey];
+}
+
+export function getEffectiveFuturesSttRate(tradeDate, configuredRate = null) {
+  return getEffectiveSttRate('futuresSttSellRate', tradeDate, configuredRate);
+}
+
+export function getEffectiveOptionsSttRate(tradeDate, configuredRate = null) {
+  return getEffectiveSttRate('optionsSttSellRate', tradeDate, configuredRate);
 }
 
 /**
@@ -65,7 +80,20 @@ export function calculateIndianCharges({
     effectiveExchange = 'BSE';
   }
 
-  const exchangeConfig = rates[effectiveExchange] || rates.NSE || DEFAULT_EXCHANGE_RATES.NSE;
+  const defaultExchangeConfig = DEFAULT_EXCHANGE_RATES[effectiveExchange] || DEFAULT_EXCHANGE_RATES.NSE;
+  const exchangeConfig = rates[effectiveExchange] || rates.NSE || defaultExchangeConfig;
+
+  const isOption = segment === 'Options' || segment === 'Option';
+  const isFutures = segment === 'Futures' || segment === 'Future';
+  const isEquityDelivery = segment === 'Equity Delivery';
+  const isEquityIntraday = segment === 'Equity Intraday' || segment === 'Equity';
+
+  if (!isOption && !isFutures && !isEquityDelivery && !isEquityIntraday) {
+    throw new Error(
+      `Unrecognised trading segment: "${segment}". Supported segments are Options, Futures, Equity Intraday, and Equity Delivery.`
+    );
+  }
+
   const hasEntry =
     entryPrice !== '' &&
     entryPrice !== null &&
@@ -105,47 +133,70 @@ export function calculateIndianCharges({
   let exchangeTurnover = 0;
   let stampDuty = 0;
 
-  const isOption = segment === 'Options' || segment.includes('Option');
-
   if (isOption) {
     // 1. Brokerage: ₹20 per executed order (round-trip = ₹40 flat for discount brokers)
     brokerage = effectiveBrokerage * 2;
 
-    // 2. STT: e.g. 0.15% on option premium on sell transaction
-    const sttRate = (exchangeConfig.optionsSttSellRate ?? 0.15) / 100;
+    // 2. Date-aware STT on option premium sell turnover via HISTORICAL_STT_SCHEDULE
+    const sttRate =
+      getEffectiveOptionsSttRate(tradeDate || date, exchangeConfig.optionsSttSellRate) / 100;
     stt = sellTurnover * sttRate;
 
-    // 3. Stamp Duty: e.g. 0.003% on buy side only
-    const stampRate = (exchangeConfig.optionsStampDutyBuyRate ?? 0.003) / 100;
+    // 3. Stamp Duty: on buy side only
+    const stampRate =
+      (exchangeConfig.optionsStampDutyBuyRate ?? defaultExchangeConfig.optionsStampDutyBuyRate) / 100;
     stampDuty = buyTurnover * stampRate;
 
-    // 4. Exchange Transaction Charge: e.g. NSE: 0.03553%, BSE: 0.05%
-    const txnRate = (exchangeConfig.optionsTxnRate ?? (effectiveExchange === 'BSE' ? 0.05 : 0.03553)) / 100;
+    // 4. Exchange Transaction Charge
+    const txnRate =
+      (exchangeConfig.optionsTxnRate ?? defaultExchangeConfig.optionsTxnRate) / 100;
     exchangeTurnover = totalTurnover * txnRate;
-  } else if (segment === 'Futures') {
+  } else if (isFutures) {
     // Futures: ₹20 flat per order = ₹40
     brokerage = effectiveBrokerage * 2;
-    const baseSttRate = getEffectiveFuturesSttRate(tradeDate || date, exchangeConfig.futuresSttSellRate);
-    const sttRate = (baseSttRate ?? 0.05) / 100;
+    const sttRate =
+      getEffectiveFuturesSttRate(tradeDate || date, exchangeConfig.futuresSttSellRate) / 100;
     stt = sellTurnover * sttRate;
-    const stampRate = (exchangeConfig.futuresStampDutyBuyRate ?? 0.002) / 100;
+    const stampRate =
+      (exchangeConfig.futuresStampDutyBuyRate ?? defaultExchangeConfig.futuresStampDutyBuyRate) / 100;
     stampDuty = buyTurnover * stampRate;
-    const txnRate = (exchangeConfig.futuresTxnRate ?? 0.00173) / 100;
+    const txnRate =
+      (exchangeConfig.futuresTxnRate ?? defaultExchangeConfig.futuresTxnRate) / 100;
     exchangeTurnover = totalTurnover * txnRate;
-  } else if (segment === 'Equity Delivery') {
-    // Delivery: ₹0 brokerage on discount brokers
-    brokerage = 0;
-    stt = totalTurnover * 0.001;
-    stampDuty = buyTurnover * 0.00015;
-    exchangeTurnover = totalTurnover * 0.0000297;
-  } else {
-    // Equity Intraday: ₹20 or 0.03% per executed order
-    const buyBrokerage = Math.min(effectiveBrokerage, buyTurnover * 0.0003);
-    const sellBrokerage = Math.min(effectiveBrokerage, sellTurnover * 0.0003);
+  } else if (isEquityDelivery) {
+    // Delivery: configured brokerage (default ₹0 on discount brokers)
+    const deliveryBrokerageRate =
+      (exchangeConfig.equityDeliveryBrokerageRate ?? defaultExchangeConfig.equityDeliveryBrokerageRate) / 100;
+    brokerage = deliveryBrokerageRate > 0 ? totalTurnover * deliveryBrokerageRate : 0;
+    const sttRate =
+      (exchangeConfig.equityDeliverySttRate ?? defaultExchangeConfig.equityDeliverySttRate) / 100;
+    stt = totalTurnover * sttRate;
+    const stampRate =
+      (exchangeConfig.equityDeliveryStampDutyBuyRate ?? defaultExchangeConfig.equityDeliveryStampDutyBuyRate) / 100;
+    stampDuty = buyTurnover * stampRate;
+    const txnRate =
+      (exchangeConfig.equityTxnRate ?? defaultExchangeConfig.equityTxnRate) / 100;
+    exchangeTurnover = totalTurnover * txnRate;
+  } else if (isEquityIntraday) {
+    // Equity Intraday: configured flat cap or % per executed order
+    const brokeragePct =
+      (exchangeConfig.equityIntradayBrokerageRate ?? defaultExchangeConfig.equityIntradayBrokerageRate) / 100;
+    const buyBrokerage = Math.min(effectiveBrokerage, buyTurnover * brokeragePct);
+    const sellBrokerage = Math.min(effectiveBrokerage, sellTurnover * brokeragePct);
     brokerage = buyBrokerage + sellBrokerage;
-    stt = sellTurnover * 0.00025;
-    stampDuty = buyTurnover * 0.00003;
-    exchangeTurnover = totalTurnover * 0.0000297;
+    const sttRate =
+      (exchangeConfig.equityIntradaySttSellRate ?? defaultExchangeConfig.equityIntradaySttSellRate) / 100;
+    stt = sellTurnover * sttRate;
+    const stampRate =
+      (exchangeConfig.equityIntradayStampDutyBuyRate ?? defaultExchangeConfig.equityIntradayStampDutyBuyRate) / 100;
+    stampDuty = buyTurnover * stampRate;
+    const txnRate =
+      (exchangeConfig.equityTxnRate ?? defaultExchangeConfig.equityTxnRate) / 100;
+    exchangeTurnover = totalTurnover * txnRate;
+  } else {
+    throw new Error(
+      `Unrecognised trading segment: "${segment}". Supported segments are Options, Futures, Equity Intraday, and Equity Delivery.`
+    );
   }
 
   // 5. SEBI turnover fee: ₹10 per crore (0.0001%) on total turnover

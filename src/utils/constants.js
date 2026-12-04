@@ -180,6 +180,13 @@ export const DEFAULT_EXCHANGE_RATES = {
     futuresTxnRate: 0.00173, // % on futures turnover
     futuresSttSellRate: 0.05, // % on futures sell turnover (effective 1 April 2026)
     futuresStampDutyBuyRate: 0.002, // % on futures buy turnover
+    equityTxnRate: 0.00297, // % on equity turnover
+    equityIntradayBrokerageRate: 0.03, // % per order capped at brokeragePerOrder
+    equityIntradaySttSellRate: 0.025, // % on intraday equity sell turnover
+    equityIntradayStampDutyBuyRate: 0.003, // % on intraday equity buy turnover
+    equityDeliveryBrokerageRate: 0, // ₹0 delivery brokerage on discount brokers
+    equityDeliverySttRate: 0.1, // % on delivery equity total turnover (buy + sell)
+    equityDeliveryStampDutyBuyRate: 0.015, // % on delivery equity buy turnover
   },
   BSE: {
     name: 'BSE (Bombay Stock Exchange)',
@@ -189,6 +196,13 @@ export const DEFAULT_EXCHANGE_RATES = {
     futuresTxnRate: 0.00173, // % on futures turnover
     futuresSttSellRate: 0.05, // % on futures sell turnover (effective 1 April 2026)
     futuresStampDutyBuyRate: 0.002, // % on futures buy turnover
+    equityTxnRate: 0.00297, // % on equity turnover
+    equityIntradayBrokerageRate: 0.03, // % per order capped at brokeragePerOrder
+    equityIntradaySttSellRate: 0.025, // % on intraday equity sell turnover
+    equityIntradayStampDutyBuyRate: 0.003, // % on intraday equity buy turnover
+    equityDeliveryBrokerageRate: 0, // ₹0 delivery brokerage on discount brokers
+    equityDeliverySttRate: 0.1, // % on delivery equity total turnover (buy + sell)
+    equityDeliveryStampDutyBuyRate: 0.015, // % on delivery equity buy turnover
   },
 };
 

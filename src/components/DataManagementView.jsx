@@ -185,19 +185,25 @@ export default function DataManagementView({
       const qty = Number(t.quantity) || 0;
       const dir = t.direction || 'Long';
 
-      const breakdown = calculateIndianCharges({
-        segment: t.segment || 'Options',
-        direction: dir,
-        entryPrice: entry,
-        exitPrice: exit,
-        quantity: qty,
-        brokeragePerOrder: settings?.defaultBrokeragePerOrder ?? 20,
-        symbol: t.symbol || '',
-        exchange: t.exchange || 'NSE',
-        exchangeRates: settings?.exchangeRates || DEFAULT_EXCHANGE_RATES,
-        date: t.date,
-        tradeDate: t.date,
-      });
+      let breakdown;
+      try {
+        breakdown = calculateIndianCharges({
+          segment: t.segment || 'Options',
+          direction: dir,
+          entryPrice: entry,
+          exitPrice: exit,
+          quantity: qty,
+          brokeragePerOrder: settings?.defaultBrokeragePerOrder ?? 20,
+          symbol: t.symbol || '',
+          exchange: t.exchange || 'NSE',
+          exchangeRates: settings?.exchangeRates || DEFAULT_EXCHANGE_RATES,
+          date: t.date,
+          tradeDate: t.date,
+        });
+      } catch (err) {
+        console.warn(`Skipping tax repair for trade ${t.id}:`, err.message);
+        return t;
+      }
 
       const gross = dir === 'Short' ? (entry - exit) * qty : (exit - entry) * qty;
       const grossPnL = Number(gross.toFixed(2));

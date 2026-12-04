@@ -1,6 +1,16 @@
-import { calculateIndianCharges, getEffectiveFuturesSttRate } from '../src/utils/chargesCalculator.js';
+import {
+  calculateIndianCharges,
+  getEffectiveSttRate,
+  getEffectiveFuturesSttRate,
+  getEffectiveOptionsSttRate,
+} from '../src/utils/chargesCalculator.js';
 
-export { calculateIndianCharges, getEffectiveFuturesSttRate };
+export {
+  calculateIndianCharges,
+  getEffectiveSttRate,
+  getEffectiveFuturesSttRate,
+  getEffectiveOptionsSttRate,
+};
 
 /**
  * Matches raw executed buy/sell fills into complete round-trip trades
