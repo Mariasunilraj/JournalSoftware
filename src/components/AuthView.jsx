@@ -80,8 +80,12 @@ export default function AuthView({ onLoginSuccess }) {
       return;
     }
 
-    if (regPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters long.');
+    if (regPassword.length < 10) {
+      setErrorMsg('Password must be at least 10 characters long.');
+      return;
+    }
+    if (regPassword.length > 128) {
+      setErrorMsg('Password must not exceed 128 characters.');
       return;
     }
 
@@ -239,6 +243,7 @@ export default function AuthView({ onLoginSuccess }) {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
+                    maxLength={128}
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="••••••••"
@@ -335,14 +340,15 @@ export default function AuthView({ onLoginSuccess }) {
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-neutral-300 uppercase tracking-wider block">
-                  Password (min 6 characters)
+                  Password (10–128 characters)
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-neutral-500 absolute left-3 top-3.5" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={10}
+                    maxLength={128}
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     placeholder="••••••••"
@@ -367,7 +373,8 @@ export default function AuthView({ onLoginSuccess }) {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={10}
+                    maxLength={128}
                     value={regConfirmPassword}
                     onChange={(e) => setRegConfirmPassword(e.target.value)}
                     placeholder="••••••••"

@@ -65,7 +65,10 @@ export async function checkRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 
         return { allowed: true };
       }
     } catch (err) {
-      console.warn('Neon rate limit fallback notice:', err.message);
+      // Fail closed when database-backed rate limiting errors in production so attackers
+      // cannot downgrade to a bypassable per-instance in-memory counter.
+      console.error('Neon rate limit error (failing closed):', err.message);
+      return { allowed: false, retryAfter: 60, unavailable: true };
     }
   }
 

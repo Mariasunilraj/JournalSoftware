@@ -58,6 +58,9 @@ export async function login(identifier, password) {
   if (!cleanId || !cleanPass) {
     return { success: false, error: 'Please enter both username/email and password.' };
   }
+  if (cleanPass.length > 128) {
+    return { success: false, error: 'Password must not exceed 128 characters.' };
+  }
 
   try {
     const response = await fetch('/api/auth/login', {
@@ -117,8 +120,11 @@ export async function register({ username, email, name, password }) {
   if (!cleanUser || cleanUser.length < 3) {
     return { success: false, error: 'Username must be at least 3 characters long.' };
   }
-  if (!cleanPass || cleanPass.length < 6) {
-    return { success: false, error: 'Password must be at least 6 characters long.' };
+  if (!cleanPass || cleanPass.length < 10) {
+    return { success: false, error: 'Password must be at least 10 characters long.' };
+  }
+  if (cleanPass.length > 128) {
+    return { success: false, error: 'Password must not exceed 128 characters.' };
   }
 
   try {

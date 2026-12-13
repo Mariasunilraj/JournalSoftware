@@ -1,6 +1,5 @@
 import {
   checkRateLimit,
-  resetRateLimit,
   getClientIp,
   verifyPassword,
   createServerSession,
@@ -19,12 +18,18 @@ export default async function handler(req, res) {
 
   const clientIp = getClientIp(req);
 
-  // 1. Rate Limiting Check (10 attempts per 15 minutes)
-  const rateCheck = await checkRateLimit(`login_${clientIp}`, 10, 15 * 60 * 1000);
-  if (!rateCheck.allowed) {
+  // 1. Per-IP Rate Limiting Check (10 attempts per 15 minutes; never reset on success)
+  const ipRateCheck = await checkRateLimit(`login_${clientIp}`, 10, 15 * 60 * 1000);
+  if (ipRateCheck.unavailable) {
+    return res.status(503).json({
+      error: 'Authentication service temporarily unavailable. Please try again shortly.',
+      retryAfter: ipRateCheck.retryAfter,
+    });
+  }
+  if (!ipRateCheck.allowed) {
     return res.status(429).json({
-      error: `Too many login attempts. Please try again in ${rateCheck.retryAfter} seconds.`,
-      retryAfter: rateCheck.retryAfter,
+      error: `Too many login attempts. Please try again in ${ipRateCheck.retryAfter} seconds.`,
+      retryAfter: ipRateCheck.retryAfter,
     });
   }
 
@@ -53,7 +58,48 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Please enter both username/email and password.' });
     }
 
+    if (password.length > 128) {
+      return res.status(400).json({ error: 'Password must not exceed 128 characters.' });
+    }
+
+    // 2. Per-account rate limiting so distributed IPs cannot brute-force one account
+    const normalizedId = identifier.toLowerCase();
+    const accountRateCheck = await checkRateLimit(`login_user_${normalizedId}`, 10, 15 * 60 * 1000);
+    if (accountRateCheck.unavailable) {
+      return res.status(503).json({
+        error: 'Authentication service temporarily unavailable. Please try again shortly.',
+        retryAfter: accountRateCheck.retryAfter,
+      });
+    }
+    if (!accountRateCheck.allowed) {
+      return res.status(429).json({
+        error: `Too many login attempts for this account. Please try again in ${accountRateCheck.retryAfter} seconds.`,
+        retryAfter: accountRateCheck.retryAfter,
+      });
+    }
+
     const user = await findUserByIdentifier(identifier);
+
+    // Also enforce rate limit on canonical username if login was attempted via email (prevents 2x budget)
+    if (user?.username && user.username.toLowerCase() !== normalizedId) {
+      const canonicalCheck = await checkRateLimit(
+        `login_user_${user.username.toLowerCase()}`,
+        10,
+        15 * 60 * 1000
+      );
+      if (canonicalCheck.unavailable) {
+        return res.status(503).json({
+          error: 'Authentication service temporarily unavailable. Please try again shortly.',
+          retryAfter: canonicalCheck.retryAfter,
+        });
+      }
+      if (!canonicalCheck.allowed) {
+        return res.status(429).json({
+          error: `Too many login attempts for this account. Please try again in ${canonicalCheck.retryAfter} seconds.`,
+          retryAfter: canonicalCheck.retryAfter,
+        });
+      }
+    }
 
     // Constant-time execution path: check password even if user is null to prevent timing enumeration
     const DUMMY_HASH = '$2a$12$e80A1h5q89QZz1y8rJ9kueZ5/qfB1x3G7u0M2W4Y6v8X1T3R5P7K9';
@@ -64,9 +110,6 @@ export default async function handler(req, res) {
     if (!user || !isPasswordValid) {
       return res.status(401).json({ error: 'Invalid username/email or password.' });
     }
-
-    // Reset rate limit upon successful login
-    await resetRateLimit(`login_${clientIp}`);
 
     // Create revocable DB-backed session & httpOnly SameSite cookie
     const token = await createServerSession(user);

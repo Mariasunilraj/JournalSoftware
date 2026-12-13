@@ -1,6 +1,5 @@
 import {
   checkRateLimit,
-  resetRateLimit,
   getClientIp,
   hashPassword,
   createServerSession,
@@ -21,6 +20,12 @@ export default async function handler(req, res) {
 
   // 1. Rate Limiting Check (10 registration attempts per 15 minutes)
   const rateCheck = await checkRateLimit(`register_${clientIp}`, 10, 15 * 60 * 1000);
+  if (rateCheck.unavailable) {
+    return res.status(503).json({
+      error: 'Registration service temporarily unavailable. Please try again shortly.',
+      retryAfter: rateCheck.retryAfter,
+    });
+  }
   if (!rateCheck.allowed) {
     return res.status(429).json({
       error: `Too many registration attempts. Please try again in ${rateCheck.retryAfter} seconds.`,
@@ -55,8 +60,11 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Username must be at least 3 characters long.' });
     }
 
-    if (!password || password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    if (!password || password.length < 10) {
+      return res.status(400).json({ error: 'Password must be at least 10 characters long.' });
+    }
+    if (password.length > 128) {
+      return res.status(400).json({ error: 'Password must not exceed 128 characters.' });
     }
 
     // Hash password with bcrypt (12 rounds); uniqueness enforced via DB unique indexes on username & email
@@ -70,8 +78,6 @@ export default async function handler(req, res) {
       name: rawName,
       passwordHash,
     });
-
-    await resetRateLimit(`register_${clientIp}`);
 
     // Create revocable DB-backed session & httpOnly SameSite cookie
     const token = await createServerSession(newUser);
