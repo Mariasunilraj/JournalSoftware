@@ -6,26 +6,14 @@
 
 import { calculateIndianCharges } from './chargesCalculator';
 
-// Ensure XLSX is loaded in the window
+let cachedXlsx = null;
+
+// Lazy-load bundled SheetJS (0.20.3+) only when parsing an Excel file
 export async function getXLSX() {
-  if (typeof window !== 'undefined' && window.XLSX) {
-    return window.XLSX;
-  }
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined') return reject(new Error('Window not available'));
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-    script.onload = () => resolve(window.XLSX);
-    script.onerror = () => {
-      // Fallback mirror CDN
-      const fallbackScript = document.createElement('script');
-      fallbackScript.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
-      fallbackScript.onload = () => resolve(window.XLSX);
-      fallbackScript.onerror = () => reject(new Error('Failed to load Excel parsing engine.'));
-      document.head.appendChild(fallbackScript);
-    };
-    document.head.appendChild(script);
-  });
+  if (cachedXlsx) return cachedXlsx;
+  const mod = await import('xlsx');
+  cachedXlsx = mod?.read ? mod : mod?.default || mod;
+  return cachedXlsx;
 }
 
 /**
