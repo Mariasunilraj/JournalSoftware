@@ -89,6 +89,8 @@ export async function runMigrations(sql) {
   await sql`ALTER TABLE delta_users ADD COLUMN IF NOT EXISTS name TEXT;`;
   await sql`ALTER TABLE delta_users ADD COLUMN IF NOT EXISTS password_hash TEXT;`;
   await sql`ALTER TABLE delta_users ADD COLUMN IF NOT EXISTS created_at BIGINT DEFAULT 0;`;
+  await sql`ALTER TABLE delta_users ADD COLUMN IF NOT EXISTS reset_otp TEXT;`;
+  await sql`ALTER TABLE delta_users ADD COLUMN IF NOT EXISTS reset_otp_expires_at BIGINT DEFAULT 0;`;
 
   // 4. Strict uniqueness enforcement
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS delta_users_unique_username ON delta_users (LOWER(username)) WHERE username IS NOT NULL;`;

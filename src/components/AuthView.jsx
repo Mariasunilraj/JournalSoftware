@@ -13,10 +13,11 @@ import {
   AlertCircle,
   Database,
 } from 'lucide-react';
-import { login, register } from '../utils/auth';
+
+import { login, register, forgotPassword, resetPassword } from '../utils/auth';
 
 export default function AuthView({ onLoginSuccess }) {
-  const [mode, setMode] = useState('login'); // 'login' or 'register'
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot-password'
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -32,6 +33,15 @@ export default function AuthView({ onLoginSuccess }) {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
+
+  // Forgot password form state
+  const [forgotStep, setForgotStep] = useState('request'); // 'request' | 'verify' | 'success'
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [forgotShowNewPassword, setForgotShowNewPassword] = useState(false);
+  const [forgotShowConfirmPassword, setForgotShowConfirmPassword] = useState(false);
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -110,6 +120,79 @@ export default function AuthView({ onLoginSuccess }) {
       }, 500);
     } catch (err) {
       setErrorMsg('An unexpected error occurred during registration. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotRequest = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanId = forgotIdentifier.trim();
+    if (!cleanId) {
+      setErrorMsg('Please enter your email or username.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await forgotPassword(cleanId);
+      if (!res.success) {
+        setErrorMsg(res.error || 'Unable to process reset request. Please try again.');
+        return;
+      }
+
+      setForgotStep('verify');
+      setSuccessMsg('If an account exists with that email, a reset code has been sent.');
+    } catch (err) {
+      setErrorMsg('An unexpected error occurred. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanId = forgotIdentifier.trim();
+    if (!cleanId) {
+      setErrorMsg('Please enter your email or username.');
+      return;
+    }
+    const cleanOtp = forgotOtp.trim();
+    if (!cleanOtp || cleanOtp.length !== 6 || !/^\d{6}$/.test(cleanOtp)) {
+      setErrorMsg('Please enter a valid 6-digit reset code.');
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      setErrorMsg('Passwords do not match. Please verify.');
+      return;
+    }
+    if (!forgotNewPassword || forgotNewPassword.length < 10) {
+      setErrorMsg('New password must be at least 10 characters long.');
+      return;
+    }
+    if (forgotNewPassword.length > 128) {
+      setErrorMsg('New password must not exceed 128 characters.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await resetPassword(cleanId, cleanOtp, forgotNewPassword);
+      if (!res.success) {
+        setErrorMsg(res.error || 'Reset failed. Please check your code and try again.');
+        return;
+      }
+
+      setForgotStep('success');
+      setSuccessMsg(res.message || 'Your password has been reset successfully.');
+    } catch (err) {
+      setErrorMsg('An unexpected error occurred during password reset. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -260,20 +343,36 @@ export default function AuthView({ onLoginSuccess }) {
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm tracking-wide flex items-center justify-center space-x-2 shadow-[0_0_20px_rgba(0,230,118,0.3)] transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? (
-                  <span>Authenticating...</span>
-                ) : (
-                  <>
-                    <span>Enter Trading Journal</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+              <p className="text-[11px] text-neutral-500 text-center">
+                {'Don\'t have an account? '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                  }}
+                  className="text-cyan-400 font-bold hover:text-cyan-300 underline underline-offset-1"
+                >
+                  Create one
+                </button>
+              </p>
+              <p className="text-[11px] text-neutral-500 text-center">
+                {'Forgot your password? '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot-password');
+                    setForgotStep('request');
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                    setForgotIdentifier(loginIdentifier);
+                  }}
+                  className="text-emerald-400 font-bold hover:text-emerald-300 underline underline-offset-1"
+                >
+                  Reset it
+                </button>
+              </p>
             </form>
           )}
 
@@ -410,6 +509,202 @@ export default function AuthView({ onLoginSuccess }) {
                   </>
                 )}
               </button>
+            </form>
+          )}
+
+          {/* FORGOT PASSWORD FORM */}
+          {mode === 'forgot-password' && (
+            <form onSubmit={forgotStep === 'request' ? handleForgotRequest : handleResetSubmit} className="space-y-3.5">
+              {/* Step 1: Request OTP */}
+              {forgotStep === 'request' && (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-neutral-300 uppercase tracking-wider block">
+                      Email or Username
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-neutral-500 absolute left-3 top-3.5" />
+                      <input
+                        type="text"
+                        required
+                        value={forgotIdentifier}
+                        onChange={(e) => setForgotIdentifier(e.target.value)}
+                        placeholder="Enter your registered email or username"
+                        className="w-full bg-black border border-neutral-800 rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm text-white placeholder-neutral-600 focus:outline-none focus:border-emerald-400 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm tracking-wide flex items-center justify-center space-x-2 shadow-[0_0_20px_rgba(0,230,118,0.3)] transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <span>Sending Reset Code...</span>
+                    ) : (
+                      <>
+                        <span>Send Reset Code</span>
+                        <Mail className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+
+                  <p className="text-[11px] text-neutral-500 text-center">
+                    {'Back to '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                      }}
+                      className="text-emerald-400 font-bold hover:text-emerald-300 underline underline-offset-1"
+                    >
+                      Sign In
+                    </button>
+                  </p>
+                </>
+              )}
+
+              {/* Step 2: Verify OTP and set new password */}
+              {forgotStep === 'verify' && (
+                <>
+                  <div className="text-center space-y-1">
+                    <h3 className="text-sm font-bold text-emerald-400">Enter Reset Code</h3>
+                    <p className="text-[11px] text-neutral-400">
+                      A 6-digit code was sent to your registered email.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-neutral-300 uppercase tracking-wider block">
+                      Reset Code
+                    </label>
+                    <div className="relative">
+                      <ShieldCheck className="w-4 h-4 text-neutral-500 absolute left-3 top-3.5" />
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={forgotOtp}
+                        onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, ''))}
+                        placeholder="123456"
+                        className="w-full bg-black border border-neutral-800 rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm text-white placeholder-neutral-600 focus:outline-none focus:border-emerald-400 transition text-center tracking-widest"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-neutral-300 uppercase tracking-wider block">
+                      New Password (10–128 characters)
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-neutral-500 absolute left-3 top-3.5" />
+                      <input
+                        type={forgotShowNewPassword ? 'text' : 'password'}
+                        required
+                        minLength={10}
+                        maxLength={128}
+                        value={forgotNewPassword}
+                        onChange={(e) => setForgotNewPassword(e.target.value)}
+                        placeholder="••••••••••"
+                        className="w-full bg-black border border-neutral-800 rounded-xl pl-9 pr-10 py-2.5 text-xs sm:text-sm text-white placeholder-neutral-600 focus:outline-none focus:border-emerald-400 transition"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setForgotShowNewPassword(!forgotShowNewPassword)}
+                        className="p-1.5 text-neutral-500 hover:text-white absolute right-2.5 top-2.5"
+                        title={forgotShowNewPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {forgotShowNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-neutral-300 uppercase tracking-wider block">
+                      Confirm New Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-neutral-500 absolute left-3 top-3.5" />
+                      <input
+                        type={forgotShowConfirmPassword ? 'text' : 'password'}
+                        required
+                        minLength={10}
+                        maxLength={128}
+                        value={forgotConfirmPassword}
+                        onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                        placeholder="••••••••••"
+                        className="w-full bg-black border border-neutral-800 rounded-xl pl-9 pr-10 py-2.5 text-xs sm:text-sm text-white placeholder-neutral-600 focus:outline-none focus:border-emerald-400 transition"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setForgotShowConfirmPassword(!forgotShowConfirmPassword)}
+                        className="p-1.5 text-neutral-500 hover:text-white absolute right-2.5 top-2.5"
+                        title={forgotShowConfirmPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {forgotShowConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm tracking-wide flex items-center justify-center space-x-2 shadow-[0_0_20px_rgba(0,230,118,0.3)] transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <span>Resetting Password...</span>
+                    ) : (
+                      <>
+                        <span>Reset My Password</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+
+                  <p className="text-[11px] text-neutral-500 text-center">
+                    Didn't receive a code?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep('request');
+                      }}
+                      className="text-emerald-400 font-bold hover:text-emerald-300 underline underline-offset-1"
+                    >
+                      Request again
+                    </button>
+                  </p>
+                </>
+              )}
+
+              {/* Step 3: Success */}
+              {forgotStep === 'success' && (
+                <div className="text-center space-y-3 py-8">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
+                  <h3 className="text-sm font-bold text-white">Password Reset Complete</h3>
+                  <p className="text-[11px] text-neutral-400 max-w-xs mx-auto leading-relaxed">
+                    {successMsg || 'Your password has been reset successfully.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setForgotStep('request');
+                      setSuccessMsg('');
+                      setForgotIdentifier('');
+                      setForgotOtp('');
+                      setForgotNewPassword('');
+                      setForgotConfirmPassword('');
+                    }}
+                    className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm tracking-wide flex items-center justify-center space-x-2"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Go to Sign In</span>
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>

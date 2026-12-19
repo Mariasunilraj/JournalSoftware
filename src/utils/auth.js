@@ -174,6 +174,105 @@ export async function register({ username, email, name, password }) {
 }
 
 /**
+ * Request a password reset OTP for an email/username (server sends OTP to registered email)
+ * @param {string} identifier - username or email
+ * @returns {Promise<{ success: boolean, error?: string, retryAfter?: number }>}
+ */
+export async function forgotPassword(identifier) {
+  const cleanId = (identifier || '').trim();
+
+  if (!cleanId) {
+    return { success: false, error: 'Please enter your email or username.' };
+  }
+
+  try {
+    const response = await fetch('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({ identifier: cleanId }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: data.error || 'Unable to process reset request. Please try again.',
+        retryAfter: data.retryAfter,
+      };
+    }
+
+    return { success: true, message: data.message };
+  } catch (err) {
+    return {
+      success: false,
+      error: 'Unable to connect to authentication server. Please check your connection and try again.',
+    };
+  }
+}
+
+/**
+ * Reset password using a verified OTP
+ * @param {string} identifier - username or email
+ * @param {string} otp - 6-digit reset code
+ * @param {string} password - new password
+ * @returns {Promise<{ success: boolean, error?: string, retryAfter?: number }>}
+ */
+export async function resetPassword(identifier, otp, password) {
+  const cleanId = (identifier || '').trim();
+  const cleanOtp = String(otp || '').trim();
+  const cleanPass = typeof password === 'string' ? password : '';
+
+  if (!cleanId) {
+    return { success: false, error: 'Please enter your email or username.' };
+  }
+  if (!cleanOtp || cleanOtp.length !== 6 || !/^\d{6}$/.test(cleanOtp)) {
+    return { success: false, error: 'Please enter a valid 6-digit reset code.' };
+  }
+  if (!cleanPass || cleanPass.length < 10) {
+    return { success: false, error: 'Password must be at least 10 characters long.' };
+  }
+  if (cleanPass.length > 128) {
+    return { success: false, error: 'Password must not exceed 128 characters.' };
+  }
+
+  try {
+    const response = await fetch('/api/auth/reset-password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        identifier: cleanId,
+        otp: cleanOtp,
+        password: cleanPass,
+      }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      return {
+        success: false,
+        error: data.error || 'Reset failed. Please check your code and try again.',
+        retryAfter: data.retryAfter,
+      };
+    }
+
+    return { success: true, message: data.message };
+  } catch (err) {
+    return {
+      success: false,
+      error: 'Unable to connect to authentication server. Please check your connection and try again.',
+    };
+  }
+}
+
+/**
  * Logout active user and invalidate server-side cookie
  */
 export async function logout() {
