@@ -106,6 +106,12 @@ export default async function handler(req, res) {
       });
     }
 
+    if (error.code === 'DB_UNAVAILABLE' || error.statusCode === 503) {
+      return res.status(503).json({
+        error: 'Registration service temporarily unavailable. Please try again shortly.',
+      });
+    }
+
     console.error('Server Registration Error:', error);
     return res.status(500).json({
       error: 'An unexpected server error occurred during registration.',

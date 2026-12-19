@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDatabase, ensureTables } from './_db.js';
+import { getDatabase, isHostedRuntime, createDatabaseUnavailableError } from './_db.js';
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
 if (!SESSION_SECRET) throw new Error('SESSION_SECRET is not set');
@@ -40,7 +40,6 @@ export async function checkRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 
   const sql = getDatabase();
   if (sql) {
     try {
-      await ensureTables(sql);
       const rows = await sql`
         INSERT INTO delta_rate_limits (key, count, reset_at)
         VALUES (${safeKey}, 1, ${now + windowMs})
@@ -65,11 +64,15 @@ export async function checkRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 
         return { allowed: true };
       }
     } catch (err) {
-      // Fail closed when database-backed rate limiting errors in production so attackers
+      // Fail closed when database-backed rate limiting errors so attackers
       // cannot downgrade to a bypassable per-instance in-memory counter.
       console.error('Neon rate limit error (failing closed):', err.message);
       return { allowed: false, retryAfter: 60, unavailable: true };
     }
+  }
+
+  if (isHostedRuntime()) {
+    return { allowed: false, retryAfter: 60, unavailable: true };
   }
 
   return checkMemoryRateLimit(safeKey, maxAttempts, windowMs, now);
@@ -77,16 +80,19 @@ export async function checkRateLimit(key, maxAttempts = 5, windowMs = 15 * 60 * 
 
 export async function resetRateLimit(key) {
   const safeKey = key || 'unknown-client';
-  rateLimits.delete(safeKey);
 
   const sql = getDatabase();
   if (sql) {
     try {
-      await ensureTables(sql);
       await sql`DELETE FROM delta_rate_limits WHERE key = ${safeKey};`;
     } catch (err) {
       console.warn('Neon rate limit reset notice:', err.message);
     }
+    return;
+  }
+
+  if (!isHostedRuntime()) {
+    rateLimits.delete(safeKey);
   }
 }
 
@@ -116,10 +122,7 @@ export async function verifyPassword(plainPassword, hash) {
   return await bcrypt.compare(plainPassword, hash);
 }
 
-const LOCAL_SESSIONS_PATH =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NODE_ENV === 'production'
-    ? path.join('/tmp', 'server_sessions.json')
-    : path.resolve(process.cwd(), '.storage', 'server_sessions.json');
+const LOCAL_SESSIONS_PATH = path.resolve(process.cwd(), '.storage', 'server_sessions.json');
 
 let inMemorySessions = new Map();
 
@@ -229,16 +232,25 @@ export async function createServerSession(user) {
 
   const sql = getDatabase();
   if (sql) {
-    await ensureTables(sql);
-    await sql`
-      INSERT INTO delta_sessions (token, user_id, created_at, expires_at)
-      VALUES (${sid}, ${user.id}, ${now}, ${expiresAt});
-    `;
-  } else {
-    const map = readLocalSessions();
-    map.set(sid, { token: sid, user_id: user.id, created_at: now, expires_at: expiresAt });
-    writeLocalSessions(map);
+    try {
+      await sql`
+        INSERT INTO delta_sessions (token, user_id, created_at, expires_at)
+        VALUES (${sid}, ${user.id}, ${now}, ${expiresAt});
+      `;
+      return createSignedSessionToken(user, sid);
+    } catch (err) {
+      console.error('Database createServerSession error (failing closed):', err.message);
+      throw createDatabaseUnavailableError('Session service temporarily unavailable.');
+    }
   }
+
+  if (isHostedRuntime()) {
+    throw createDatabaseUnavailableError('Database is not configured.');
+  }
+
+  const map = readLocalSessions();
+  map.set(sid, { token: sid, user_id: user.id, created_at: now, expires_at: expiresAt });
+  writeLocalSessions(map);
 
   return createSignedSessionToken(user, sid);
 }
@@ -252,22 +264,30 @@ export async function isSessionActive(sessionId, userId) {
 
   const sql = getDatabase();
   if (sql) {
-    await ensureTables(sql);
-    const rows = await sql`
-      SELECT token, user_id, expires_at
-      FROM delta_sessions
-      WHERE token = ${sessionId}
-      LIMIT 1;
-    `;
-    if (!rows || rows.length === 0) return false;
+    try {
+      const rows = await sql`
+        SELECT token, user_id, expires_at
+        FROM delta_sessions
+        WHERE token = ${sessionId}
+        LIMIT 1;
+      `;
+      if (!rows || rows.length === 0) return false;
 
-    const row = rows[0];
-    if (row.user_id !== userId) return false;
-    if (Number(row.expires_at) > 0 && now > Number(row.expires_at)) {
-      await sql`DELETE FROM delta_sessions WHERE token = ${sessionId};`.catch(() => {});
+      const row = rows[0];
+      if (row.user_id !== userId) return false;
+      if (Number(row.expires_at) > 0 && now > Number(row.expires_at)) {
+        await sql`DELETE FROM delta_sessions WHERE token = ${sessionId};`.catch(() => {});
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error('Database isSessionActive error (failing closed):', err.message);
       return false;
     }
-    return true;
+  }
+
+  if (isHostedRuntime()) {
+    return false;
   }
 
   const map = readLocalSessions();
@@ -289,8 +309,16 @@ export async function revokeServerSession(sessionId) {
 
   const sql = getDatabase();
   if (sql) {
-    await ensureTables(sql);
-    await sql`DELETE FROM delta_sessions WHERE token = ${sessionId};`;
+    try {
+      await sql`DELETE FROM delta_sessions WHERE token = ${sessionId};`;
+    } catch (err) {
+      console.error('Database revokeServerSession error:', err.message);
+      throw createDatabaseUnavailableError('Session revocation failed.');
+    }
+    return;
+  }
+
+  if (isHostedRuntime()) {
     return;
   }
 

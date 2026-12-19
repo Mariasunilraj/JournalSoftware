@@ -47,7 +47,10 @@ export function setLastSynced(userId, timestamp) {
  */
 export async function checkServerHealth() {
   try {
-    const res = await fetch('/api/sync/status', { cache: 'no-store' });
+    const res = await fetch('/api/sync/status', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
     if (!res.ok) return { online: false };
     const data = await res.json();
     return { online: true, ...data };

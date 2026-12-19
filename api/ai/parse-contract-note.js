@@ -1,4 +1,4 @@
-import { getAuthenticatedUser } from '../_auth.js';
+import { getAuthenticatedUser, checkRateLimit, getClientIp } from '../_auth.js';
 import { matchFillsToTrades, enrichMatchedTrades } from '../_charges.js';
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4MB limit (below Vercel 4.5MB body cap)
@@ -31,7 +31,78 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Please upload a PDF contract note or tradebook file.' });
     }
 
-    const apiKey = userApiKey || process.env.GEMINI_API_KEY;
+    // 3. Per-user and per-IP rate limiting to protect serverless compute & shared Gemini quota
+    const clientIp = getClientIp(req);
+    const userRateCheck = await checkRateLimit(`ai_parse_user_${sessionUser.userId}`, 10, 60 * 60 * 1000);
+    if (userRateCheck.unavailable) {
+      return res.status(503).json({
+        error: 'AI parsing service temporarily unavailable. Please try again shortly.',
+        retryAfter: userRateCheck.retryAfter,
+      });
+    }
+    if (!userRateCheck.allowed) {
+      return res.status(429).json({
+        error: `AI contract note limit reached. Please wait ${userRateCheck.retryAfter} seconds or use Excel/CSV import.`,
+        retryAfter: userRateCheck.retryAfter,
+      });
+    }
+
+    const ipRateCheck = await checkRateLimit(`ai_parse_ip_${clientIp}`, 20, 60 * 60 * 1000);
+    if (ipRateCheck.unavailable) {
+      return res.status(503).json({
+        error: 'AI parsing service temporarily unavailable. Please try again shortly.',
+        retryAfter: ipRateCheck.retryAfter,
+      });
+    }
+    if (!ipRateCheck.allowed) {
+      return res.status(429).json({
+        error: `Too many AI parsing requests from this network. Please wait ${ipRateCheck.retryAfter} seconds or use Excel/CSV import.`,
+        retryAfter: ipRateCheck.retryAfter,
+      });
+    }
+
+    const trimmedUserKey = typeof userApiKey === 'string' ? userApiKey.trim() : '';
+    if (!trimmedUserKey && process.env.GEMINI_API_KEY) {
+      const serverKeyUserCheck = await checkRateLimit(
+        `ai_server_key_user_${sessionUser.userId}`,
+        5,
+        24 * 60 * 60 * 1000
+      );
+      if (serverKeyUserCheck.unavailable) {
+        return res.status(503).json({
+          error: 'AI parsing service temporarily unavailable. Please try again shortly.',
+          retryAfter: serverKeyUserCheck.retryAfter,
+        });
+      }
+      if (!serverKeyUserCheck.allowed) {
+        return res.status(429).json({
+          error: 'Daily free AI quota reached for your account. Please enter your own free Gemini API key from Google AI Studio (aistudio.google.com) or import Excel/CSV directly.',
+          needsApiKey: true,
+          retryAfter: serverKeyUserCheck.retryAfter,
+        });
+      }
+
+      const serverKeyIpCheck = await checkRateLimit(
+        `ai_server_key_ip_${clientIp}`,
+        10,
+        24 * 60 * 60 * 1000
+      );
+      if (serverKeyIpCheck.unavailable) {
+        return res.status(503).json({
+          error: 'AI parsing service temporarily unavailable. Please try again shortly.',
+          retryAfter: serverKeyIpCheck.retryAfter,
+        });
+      }
+      if (!serverKeyIpCheck.allowed) {
+        return res.status(429).json({
+          error: 'Daily free AI quota reached for this network. Please enter your own free Gemini API key from Google AI Studio (aistudio.google.com) or import Excel/CSV directly.',
+          needsApiKey: true,
+          retryAfter: serverKeyIpCheck.retryAfter,
+        });
+      }
+    }
+
+    const apiKey = trimmedUserKey || process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return res.status(400).json({
         error: 'Missing Gemini API Key. Please provide a free Gemini API key from Google AI Studio (aistudio.google.com) or configure GEMINI_API_KEY in Vercel. For Excel and CSV tradebooks, no API key is required.',

@@ -1,4 +1,4 @@
-import { getDatabase, ensureTables } from '../_db.js';
+import { getDatabase } from '../_db.js';
 import { getAuthenticatedUser } from '../_auth.js';
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4MB payload cap (below Vercel 4.5MB body cap)
@@ -34,8 +34,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    await ensureTables(sql);
-
     // GET /api/sync - fetch authenticated user's records strictly isolated to their userId
     if (req.method === 'GET') {
       const rows = await sql`

@@ -1,11 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDatabase, ensureTables } from './_db.js';
+import { getDatabase, isHostedRuntime, createDatabaseUnavailableError } from './_db.js';
 
-const LOCAL_VAULT_PATH =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NODE_ENV === 'production'
-    ? path.join('/tmp', 'server_users_vault.json')
-    : path.resolve(process.cwd(), '.storage', 'server_users_vault.json');
+const LOCAL_VAULT_PATH = path.resolve(process.cwd(), '.storage', 'server_users_vault.json');
 
 let inMemoryVault = [];
 
@@ -38,6 +35,7 @@ function saveLocalVault(users) {
 
 /**
  * Finds user by exact case-insensitive username or email match.
+ * Fails closed with 503 if the database is configured and fails (or missing in production).
  */
 export async function findUserByIdentifier(identifier) {
   if (!identifier) return null;
@@ -46,7 +44,6 @@ export async function findUserByIdentifier(identifier) {
   const sql = getDatabase();
   if (sql) {
     try {
-      await ensureTables(sql);
       const rows = await sql`
         SELECT id, username, email, name, password_hash, created_at
         FROM delta_users
@@ -54,16 +51,18 @@ export async function findUserByIdentifier(identifier) {
            OR LOWER(email) = ${clean}
         LIMIT 1;
       `;
-      if (rows && rows.length > 0) {
-        return rows[0];
-      }
-      return null;
+      return rows && rows.length > 0 ? rows[0] : null;
     } catch (err) {
-      console.warn('Database findUserByIdentifier warning:', err.message);
+      console.error('Database findUserByIdentifier error (failing closed):', err.message);
+      throw createDatabaseUnavailableError('Authentication service temporarily unavailable.');
     }
   }
 
-  // Local & in-memory vault fallback
+  if (isHostedRuntime()) {
+    throw createDatabaseUnavailableError('Database is not configured.');
+  }
+
+  // Non-production local dev fallback (.storage only, never /tmp)
   const vault = getLocalVault();
   return (
     vault.find(
@@ -81,20 +80,21 @@ export async function findUserById(userId) {
   const sql = getDatabase();
   if (sql) {
     try {
-      await ensureTables(sql);
       const rows = await sql`
         SELECT id, username, email, name, created_at
         FROM delta_users
         WHERE id = ${cleanId}
         LIMIT 1;
       `;
-      if (rows && rows.length > 0) {
-        return rows[0];
-      }
-      return null;
+      return rows && rows.length > 0 ? rows[0] : null;
     } catch (err) {
-      console.warn('Database findUserById warning:', err.message);
+      console.error('Database findUserById error (failing closed):', err.message);
+      throw createDatabaseUnavailableError('Authentication service temporarily unavailable.');
     }
+  }
+
+  if (isHostedRuntime()) {
+    throw createDatabaseUnavailableError('Database is not configured.');
   }
 
   const vault = getLocalVault();
@@ -105,7 +105,7 @@ export async function findUserById(userId) {
 
 /**
  * Creates a new user record enforced by database unique indexes on LOWER(username) and LOWER(email).
- * Throws DUPLICATE_USER error on unique constraint violation (23505).
+ * Fails closed with 503 if the database is configured and fails (never writes ephemeral /tmp accounts).
  */
 export async function createUser({ id, username, email, name, passwordHash }) {
   const cleanUsername = username.trim().toLowerCase();
@@ -123,7 +123,6 @@ export async function createUser({ id, username, email, name, passwordHash }) {
   const sql = getDatabase();
   if (sql) {
     try {
-      await ensureTables(sql);
       await sql`
         INSERT INTO delta_users (id, username, email, name, password_hash, created_at)
         VALUES (${userRecord.id}, ${userRecord.username}, ${userRecord.email}, ${userRecord.name}, ${userRecord.password_hash}, ${userRecord.created_at});
@@ -142,11 +141,16 @@ export async function createUser({ id, username, email, name, passwordHash }) {
         dupErr.field = isEmailConflict ? 'email' : 'username';
         throw dupErr;
       }
-      console.warn('Database createUser write warning (falling back to vault):', err.message);
+      console.error('Database createUser error (failing closed):', err.message);
+      throw createDatabaseUnavailableError('Registration service temporarily unavailable. Please try again shortly.');
     }
   }
 
-  // Local & in-memory vault fallback (exact uniqueness check)
+  if (isHostedRuntime()) {
+    throw createDatabaseUnavailableError('Database is not configured.');
+  }
+
+  // Non-production local dev fallback (.storage only, never /tmp)
   const vault = getLocalVault();
   const duplicateUsername = vault.find((u) => u.username && u.username.toLowerCase() === cleanUsername);
   if (duplicateUsername) {

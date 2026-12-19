@@ -52,7 +52,7 @@ export function matchFillsToTrades(fills = [], defaultDate = new Date().toISOStr
     const side = String(fill.side || fill.type || fill.buysell || '').toUpperCase();
     const qty = parseInt(fill.quantity || fill.qty || 0, 10);
     const price = parseFloat(fill.price || fill.rate || fill.avgPrice || 0);
-    const time = fill.tradeTime || fill.time || (side === 'BUY' ? '09:30' : '10:15');
+    const time = fill.tradeTime || fill.time || null;
 
     if (qty > 0 && price > 0) {
       if (side === 'BUY' || side === 'B') {
@@ -120,7 +120,7 @@ export function matchFillsToTrades(fills = [], defaultDate = new Date().toISOStr
         direction,
         optionType: group.optionType,
         optionAction: isLong ? 'Buy' : 'Sell',
-        tradeType: group.optionType === 'CE' ? 'Call' : group.optionType === 'PE' ? 'Put' : 'Call',
+        tradeType: group.optionType === 'CE' ? 'Call' : group.optionType === 'PE' ? 'Put' : null,
         strikePrice: group.strikePrice,
         expiryDate: group.expiryDate,
         quantity: matchQty,
@@ -150,7 +150,7 @@ export function enrichMatchedTrades(rawTrades = [], defaultDate = new Date().toI
     const underlying = t.underlying || inferUnderlying(symbol);
     const segment = t.segment || inferSegment(symbol);
     const exchange = t.exchange || (symbol.includes('SENSEX') || symbol.includes('BANKEX') ? 'BSE' : 'NSE');
-    const direction = t.direction || (t.tradeType === 'Put' ? 'Long' : 'Long');
+    const direction = t.direction || (t.tradeType === 'Put' ? 'Short' : 'Long');
     const quantity = parseInt(t.quantity || t.qty || 0, 10);
     const entryPrice = parseFloat(t.entryPrice || t.buyPrice || 0);
     const exitPrice = parseFloat(t.exitPrice || t.sellPrice || 0);
@@ -226,5 +226,5 @@ function inferSegment(symbol = '') {
 function inferStrike(symbol = '') {
   const match = symbol.match(/\b(\d{4,5}(?:\.\d{1,2})?)\s*(?:CE|PE|CALL|PUT)\b/i);
   if (match) return parseFloat(match[1]);
-  return 25000;
+  return null;
 }
