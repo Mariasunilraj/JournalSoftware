@@ -12,29 +12,27 @@ function generateOtp() {
   return otp;
 }
 
-let transporter = null;
-async function getMailTransport() {
-  if (transporter) return transporter;
-  const { createTransport } = await import('nodemailer');
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-
-  if (host && user && pass) {
-    transporter = createTransport({ host, port, secure: port === 465, auth: { user, pass } });
+let resendClient = null;
+function getResendClient() {
+  if (resendClient) return resendClient;
+  const { Resend } = require('resend');
+  const apiKey = process.env.RESEND_API_KEY;
+  if (apiKey) {
+    resendClient = new Resend(apiKey);
   } else {
-    // No SMTP configured: dev/test fallback that logs the OTP instead of sending.
-    transporter = {
-      sendMail: async (mail) => {
-        console.log('[DEV MAIL] No SMTP configured. OTP email would be sent to:', mail.to);
-        console.log('[DEV MAIL] Subject:', mail.subject);
-        console.log('[DEV MAIL] Body:', mail.text);
-        return { messageId: 'dev-local' };
+    // No Resend key configured: dev/test fallback that logs the OTP instead of sending.
+    resendClient = {
+      emails: {
+        send: async (mail) => {
+          console.log('[DEV MAIL] No RESEND_API_KEY configured. OTP email would be sent to:', mail.to);
+          console.log('[DEV MAIL] Subject:', mail.subject);
+          console.log('[DEV MAIL] Body:', mail.text);
+          return { data: { id: 'dev-local' }, error: null };
+        },
       },
     };
   }
-  return transporter;
+  return resendClient;
 }
 
 export default async function handler(req, res) {
@@ -119,9 +117,9 @@ export default async function handler(req, res) {
     }
 
     try {
-      const mail = getMailTransport();
-      await mail.sendMail({
-        from: process.env.SMTP_FROM || 'Delta Journal <no-reply@deltajournal.app>',
+      const resend = getResendClient();
+      await resend.emails.send({
+        from: process.env.RESEND_FROM || 'Delta Journal <onboarding@resend.dev>',
         to: user.email,
         subject: 'Your Delta Journal password reset code',
         text: `Hello ${user.name || user.username},
